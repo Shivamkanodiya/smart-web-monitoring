@@ -1,0 +1,78 @@
+'use strict';
+const bcrypt = require('bcrypt');
+const { query } = require('../config/db');
+
+const SALT_ROUNDS = 12;
+
+/**
+ * Creates a new user. Throws with code DUPLICATE_EMAIL if the email is taken.
+ * Returns the user row (without password_hash).
+ */
+async function createUser({ name, email, password }) {
+  const hash = await bcrypt.hash(password, SALT_ROUNDS);
+
+  try {
+    const result = await query(
+      `INSERT INTO users (name, email, password_hash)
+       VALUES ($1, $2, $3)
+       RETURNING id, name, email, created_at`,
+      [name.trim(), email.toLowerCase().trim(), hash]
+    );
+    return result.rows[0];
+  } catch (err) {
+    if (err.code === '23505') {
+      // Unique constraint violation – email already registered
+      const e = new Error('Email already registered');
+      e.code = 'DUPLICATE_EMAIL';
+      e.status = 409;
+      throw e;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Looks up a user by email and verifies the password.
+ * Returns the user row (without password_hash), or throws with code INVALID_CREDENTIALS.
+ */
+async function verifyCredentials({ email, password }) {
+  const result = await query(
+    `SELECT id, name, email, password_hash, created_at
+     FROM users
+     WHERE email = $1`,
+    [email.toLowerCase().trim()]
+  );
+
+  const user = result.rows[0];
+
+  // Use a constant-time comparison even when the user is not found
+  // by comparing against a dummy hash, to avoid timing attacks.
+  const dummyHash = '$2b$12$invalidhashfortimingprotection000000000000000000000000';
+  const hashToCompare = user ? user.password_hash : dummyHash;
+  const match = await bcrypt.compare(password, hashToCompare);
+
+  if (!user || !match) {
+    const e = new Error('Invalid email or password');
+    e.code = 'INVALID_CREDENTIALS';
+    e.status = 401;
+    throw e;
+  }
+
+  // Never return the hash to callers
+  const { password_hash, ...safeUser } = user;
+  return safeUser;
+}
+
+/**
+ * Fetches a user by id (safe fields only).
+ */
+async function getUserById(id) {
+  const result = await query(
+    `SELECT id, name, email, created_at FROM users WHERE id = $1`,
+    [id]
+  );
+  return result.rows[0] || null;
+}
+
+module.exports = { createUser, verifyCredentials, getUserById };
+
