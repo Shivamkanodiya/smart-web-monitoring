@@ -3,34 +3,45 @@
 /**
  * Lightweight input validation helper.
  *
- * Usage:
- *   const { name, email, password } = validate(req.body, {
- *     name:     { type: 'string', minLength: 1, maxLength: 100 },
- *     email:    { type: 'string', format: 'email' },
- *     password: { type: 'string', minLength: 8 },
- *   });
+ * Supported rule keys:
+ *   type         'string' | 'number'
+ *   optional     true → skip the field if absent/empty
+ *   minLength    string minimum length
+ *   maxLength    string maximum length
+ *   format       'email' | 'url'
+ *   min          number minimum value (inclusive)
+ *   max          number maximum value (inclusive)
+ *   integer      true → value must be a whole number
  *
- * Throws an error with status 400 and code VALIDATION_ERROR listing all failures.
+ * Throws { status: 400, code: 'VALIDATION_ERROR', message: '...' } on failure.
+ * Returns an object containing only the validated (and trimmed) values.
  */
 function validate(body, schema) {
   const errors = [];
   const result = {};
 
   for (const [field, rules] of Object.entries(schema)) {
-    let value = body[field];
+    const raw = body[field];
+    const isEmpty = raw === undefined || raw === null || raw === '';
 
-    // Required by default
-    if (value === undefined || value === null || value === '') {
+    // Optional fields: skip entirely when absent
+    if (rules.optional && isEmpty) {
+      continue;
+    }
+
+    // Required check
+    if (!rules.optional && isEmpty) {
       errors.push(`${field} is required`);
       continue;
     }
 
+    // ── String ────────────────────────────────────────────────────────────────
     if (rules.type === 'string') {
-      if (typeof value !== 'string') {
+      if (typeof raw !== 'string') {
         errors.push(`${field} must be a string`);
         continue;
       }
-      value = value.trim();
+      const value = raw.trim();
 
       if (rules.minLength && value.length < rules.minLength) {
         errors.push(`${field} must be at least ${rules.minLength} characters`);
@@ -39,14 +50,43 @@ function validate(body, schema) {
         errors.push(`${field} must be at most ${rules.maxLength} characters`);
       }
       if (rules.format === 'email') {
-        // Simple RFC-5322 surface check; a real confirmation email catches the rest
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
           errors.push(`${field} must be a valid email address`);
         }
       }
+      if (rules.format === 'url') {
+        try {
+          const parsed = new URL(value);
+          if (!['http:', 'https:'].includes(parsed.protocol)) {
+            errors.push(`${field} must use http or https`);
+          }
+        } catch {
+          errors.push(`${field} must be a valid URL (http:// or https://)`);
+        }
+      }
+
+      result[field] = value;
     }
 
-    result[field] = value;
+    // ── Number ────────────────────────────────────────────────────────────────
+    else if (rules.type === 'number') {
+      const num = Number(raw);
+      if (Number.isNaN(num)) {
+        errors.push(`${field} must be a number`);
+        continue;
+      }
+      if (rules.integer && !Number.isInteger(num)) {
+        errors.push(`${field} must be a whole number`);
+      }
+      if (rules.min !== undefined && num < rules.min) {
+        errors.push(`${field} must be at least ${rules.min}`);
+      }
+      if (rules.max !== undefined && num > rules.max) {
+        errors.push(`${field} must be at most ${rules.max}`);
+      }
+
+      result[field] = num;
+    }
   }
 
   if (errors.length) {
@@ -60,4 +100,3 @@ function validate(body, schema) {
 }
 
 module.exports = { validate };
-

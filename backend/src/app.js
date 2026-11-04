@@ -7,9 +7,15 @@ const env = require('./config/env');
 const { errorHandler } = require('./middleware/errorHandler');
 
 // Routes
-const healthRouter = require('./routes/health');
-const authRouter   = require('./routes/auth');
-const meRouter     = require('./routes/me');
+const healthRouter   = require('./routes/health');
+const authRouter     = require('./routes/auth');
+const meRouter       = require('./routes/me');
+const websitesRouter              = require('./routes/websites');
+const dashboardRouter             = require('./routes/dashboard');
+const internalRouter              = require('./routes/internal');
+const incidentsRouter             = require('./routes/incidents');
+const notificationsRouter         = require('./routes/notifications');
+const notificationChannelsRouter  = require('./routes/notification-channels');
 
 const app = express();
 
@@ -46,9 +52,15 @@ app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
 
 // ── Routes ────────────────────────────────────────────────────────────────────
-app.use('/health',    healthRouter);
-app.use('/api/auth',  authRouter);
-app.use('/api/me',    meRouter);
+app.use('/health',           healthRouter);
+app.use('/api/auth',         authRouter);
+app.use('/api/me',           meRouter);
+app.use('/api/websites',               websitesRouter);
+app.use('/api/dashboard',              dashboardRouter);
+app.use('/api/internal',               internalRouter);
+app.use('/api/incidents',              incidentsRouter);
+app.use('/api/notifications',          notificationsRouter);
+app.use('/api/notification-channels',  notificationChannelsRouter);
 
 // ── 404 ───────────────────────────────────────────────────────────────────────
 app.use((_req, res) => {
