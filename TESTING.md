@@ -595,3 +595,100 @@ Expected: 200 {
   "data": [ { "time": "2024-01-15T10:00:00.000Z", "avgMs": 234 }, ... ]
 }
 ```
+
+
+---
+
+## Phase 5: Incidents, Performance, Notifications & Settings Pages
+
+### New backend endpoints
+
+| Method | Endpoint                     | Purpose                                                    |
+|--------|------------------------------|------------------------------------------------------------|
+| PUT    | `/api/me`                    | Update display name `{ name }`                             |
+| POST   | `/api/me/change-password`    | Change password `{ currentPassword, newPassword }`. Rate-limited (10/15 min) |
+| GET    | `/api/notifications`         | Now accepts `?type=failure\|recovery\|test` and `?delivery_status=sent\|failed` filters |
+| GET    | `/api/dashboard/performance` | Performance aggregates `?range=24h\|7d\|30d&website_id=` → `{ avgResponseMs, prevAvgMs, changePercent, slowest, series, perWebsite }` |
+
+### Manual test checklist
+
+#### Incidents page
+- Sidebar → Incidents → real table with all incidents
+- Tabs (All / Open / Resolved) filter the list; active tab highlighted
+- Website dropdown filters to one site
+- Both filters survive a page refresh (stored in URL query params)
+- Clicking any row opens the IncidentPanel slide-in
+- Pagination works for >20 incidents
+
+#### Performance page
+- Shows 3 cards: avg response, slowest response, website count
+- Change card shows ↑ red (slower) or ↓ green (faster) vs previous period
+- Response-time line chart renders data
+- Bar chart compares websites (slowest first) — works even if only 1 website
+- Empty state shown when no check data yet
+- Website filter + range selector both refetch data
+
+#### Notifications page — History tab
+- Shows failure/recovery/test notifications with website, channel, timestamp, status
+- Failed rows show `Failed` in red; hovering the badge reveals the error message tooltip
+- Filter by type (failure / recovery / test) and delivery status (sent / failed)
+- Filters survive a page refresh
+- Pagination works for >20 notifications
+
+#### Notifications page — Channels tab
+- Default email channel for the account email appears automatically
+- Add channel modal: pick type → type-specific placeholder and validation
+- Email: validates email format; Telegram: validates numeric chat ID; Discord: validates webhook URL prefix
+- Telegram and Discord tabs show setup help text
+- Enable/disable toggle updates immediately
+- Send test → success toast on delivery, error toast on failure
+- Edit button opens modal (type locked, only target editable)
+- Delete confirmation dialog
+
+#### Settings page
+- Shows email (read-only), member-since date, website count
+- Edit name: type new name → Save → success toast; name updates in sidebar avatar initials
+- Change password: validates min 8 chars + confirm match; wrong current password → error from backend
+- Sign out button logs out and redirects to /login
+
+#### Update name API test
+```
+PUT http://localhost:4000/api/me
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{ "name": "New Name" }
+
+Expected: 200 { "user": { "id": 1, "name": "New Name", "email": "...", "created_at": "..." } }
+```
+
+#### Change password API test
+```
+POST http://localhost:4000/api/me/change-password
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{ "currentPassword": "oldpass", "newPassword": "newpass123" }
+
+Expected success: 200 { "message": "Password updated successfully" }
+Expected wrong current: 400 { "error": { "code": "INVALID_CREDENTIALS", ... } }
+```
+
+#### Performance endpoint test
+```
+GET http://localhost:4000/api/dashboard/performance?range=24h
+Authorization: Bearer <accessToken>
+
+Expected: 200 {
+  "range": "24h",
+  "avgResponseMs": 245,
+  "prevAvgMs": 280,
+  "changePercent": -12.5,
+  "slowest": { "responseMs": 980, "websiteName": "My Site", "checkedAt": "..." },
+  "series": [ { "time": "...", "avgMs": 234 } ],
+  "perWebsite": [ { "id": 1, "name": "My Site", "avg_ms": 245, "check_count": 288 } ]
+}
+```
+
+#### Existing Phase 4 requirements
+All still hold: protected routes, polling, responsive layout, tokens, skeletons, empty/error states.

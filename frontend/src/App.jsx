@@ -8,7 +8,10 @@ import Signup               from './pages/Signup';
 import Overview             from './pages/Overview';
 import Websites             from './pages/Websites';
 import WebsiteDetail        from './pages/WebsiteDetail';
-import PlaceholderPage      from './pages/PlaceholderPage';
+import Incidents            from './pages/Incidents';
+import Performance          from './pages/Performance';
+import NotificationsPage    from './pages/NotificationsPage';
+import Settings             from './pages/Settings';
 
 export default function App() {
   return (
@@ -27,10 +30,10 @@ export default function App() {
                 <Route path="/overview"      element={<Overview />} />
                 <Route path="/websites"      element={<Websites />} />
                 <Route path="/websites/:id"  element={<WebsiteDetail />} />
-                <Route path="/incidents"     element={<PlaceholderPage title="Incidents"      icon="AlertTriangle" />} />
-                <Route path="/performance"   element={<PlaceholderPage title="Performance"    icon="Activity" />} />
-                <Route path="/notifications" element={<PlaceholderPage title="Notifications"  icon="Bell" />} />
-                <Route path="/settings"      element={<PlaceholderPage title="Settings"       icon="Settings" />} />
+                <Route path="/incidents"     element={<Incidents />} />
+                <Route path="/performance"   element={<Performance />} />
+                <Route path="/notifications" element={<NotificationsPage />} />
+                <Route path="/settings"      element={<Settings />} />
               </Route>
             </Route>
 

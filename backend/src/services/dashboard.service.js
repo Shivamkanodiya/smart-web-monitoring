@@ -104,4 +104,139 @@ async function getResponseTimeData(userId, range) {
   }));
 }
 
-module.exports = { getDashboardSummary, getResponseTimeData };
+/**
+ * Returns performance aggregates for the Performance page.
+ *
+ * @param {number}      userId
+ * @param {string}      range       '24h' | '7d' | '30d'
+ * @param {number|null} websiteId   optional website filter
+ */
+async function getPerformanceData(userId, range, websiteId = null) {
+  const rangeHours = parseRangeToHours(range);
+  const prevHours  = rangeHours * 2; // previous period for comparison
+  const bucket     = rangeHours <= 24 ? 'hour' : 'day';
+
+  const baseParams  = [userId, rangeHours];
+  const prevParams  = [userId, prevHours, rangeHours]; // between -2x and -1x
+  let   websiteCond = '';
+
+  if (websiteId) {
+    baseParams.push(websiteId);
+    websiteCond = `AND w.id = $${baseParams.length}`;
+  }
+
+  // ── Current-period average ────────────────────────────────────────────────
+  const avgResult = await query(
+    `SELECT
+       ROUND(AVG(cr.response_ms))::int           AS avg_ms,
+       MAX(cr.response_ms)                        AS max_ms,
+       w.name                                     AS slowest_website,
+       MAX(cr.checked_at)                         AS slowest_at
+     FROM check_results cr
+     JOIN websites w ON cr.website_id = w.id
+     WHERE w.user_id = $1
+       AND cr.checked_at >= NOW() - ($2 || ' hours')::interval
+       AND cr.status IN ('UP','DEGRADED')
+       AND cr.response_ms IS NOT NULL
+       ${websiteCond}`,
+    baseParams
+  );
+
+  // ── Slowest single check in period ───────────────────────────────────────
+  const slowestParams = [userId, rangeHours];
+  if (websiteId) slowestParams.push(websiteId);
+  const slowestResult = await query(
+    `SELECT cr.response_ms, cr.checked_at, w.name AS website_name
+     FROM check_results cr
+     JOIN websites w ON cr.website_id = w.id
+     WHERE w.user_id = $1
+       AND cr.checked_at >= NOW() - ($2 || ' hours')::interval
+       AND cr.status IN ('UP','DEGRADED')
+       AND cr.response_ms IS NOT NULL
+       ${websiteId ? `AND w.id = $${slowestParams.length}` : ''}
+     ORDER BY cr.response_ms DESC
+     LIMIT 1`,
+    slowestParams
+  );
+
+  // ── Previous-period average (for % change) ────────────────────────────────
+  const prevParamsFull = [userId, prevHours, rangeHours];
+  if (websiteId) prevParamsFull.push(websiteId);
+  const prevResult = await query(
+    `SELECT ROUND(AVG(cr.response_ms))::int AS avg_ms
+     FROM check_results cr
+     JOIN websites w ON cr.website_id = w.id
+     WHERE w.user_id = $1
+       AND cr.checked_at >= NOW() - ($2 || ' hours')::interval
+       AND cr.checked_at <  NOW() - ($3 || ' hours')::interval
+       AND cr.status IN ('UP','DEGRADED')
+       AND cr.response_ms IS NOT NULL
+       ${websiteId ? `AND w.id = $${prevParamsFull.length}` : ''}`,
+    prevParamsFull
+  );
+
+  // ── Time-series for chart ─────────────────────────────────────────────────
+  const seriesParams = [bucket, userId, rangeHours];
+  if (websiteId) seriesParams.push(websiteId);
+  const seriesResult = await query(
+    `SELECT
+       date_trunc($1, cr.checked_at)   AS bucket,
+       ROUND(AVG(cr.response_ms))::int AS avg_ms
+     FROM check_results cr
+     JOIN websites w ON cr.website_id = w.id
+     WHERE w.user_id = $2
+       AND cr.checked_at >= NOW() - ($3 || ' hours')::interval
+       AND cr.status IN ('UP','DEGRADED')
+       AND cr.response_ms IS NOT NULL
+       ${websiteId ? `AND w.id = $${seriesParams.length}` : ''}
+     GROUP BY 1
+     ORDER BY 1 ASC`,
+    seriesParams
+  );
+
+  // ── Per-website averages (bar chart) ─────────────────────────────────────
+  const perSiteParams = [userId, rangeHours];
+  if (websiteId) perSiteParams.push(websiteId);
+  const perSiteResult = await query(
+    `SELECT
+       w.id, w.name,
+       ROUND(AVG(cr.response_ms))::int AS avg_ms,
+       COUNT(*)::int                   AS check_count
+     FROM check_results cr
+     JOIN websites w ON cr.website_id = w.id
+     WHERE w.user_id = $1
+       AND cr.checked_at >= NOW() - ($2 || ' hours')::interval
+       AND cr.status IN ('UP','DEGRADED')
+       AND cr.response_ms IS NOT NULL
+       ${websiteId ? `AND w.id = $${perSiteParams.length}` : ''}
+     GROUP BY w.id, w.name
+     ORDER BY avg_ms DESC`,
+    perSiteParams
+  );
+
+  const agg      = avgResult.rows[0];
+  const slowest  = slowestResult.rows[0] || null;
+  const prevAvg  = prevResult.rows[0]?.avg_ms || null;
+  const curAvg   = agg?.avg_ms || null;
+
+  let changePercent = null;
+  if (curAvg && prevAvg) {
+    changePercent = parseFloat((((curAvg - prevAvg) / prevAvg) * 100).toFixed(1));
+  }
+
+  return {
+    range,
+    avgResponseMs:  curAvg,
+    prevAvgMs:      prevAvg,
+    changePercent,
+    slowest: slowest ? {
+      responseMs:  slowest.response_ms,
+      websiteName: slowest.website_name,
+      checkedAt:   slowest.checked_at,
+    } : null,
+    series:    seriesResult.rows.map((r) => ({ time: r.bucket, avgMs: r.avg_ms })),
+    perWebsite: perSiteResult.rows,
+  };
+}
+
+module.exports = { getDashboardSummary, getResponseTimeData, getPerformanceData };

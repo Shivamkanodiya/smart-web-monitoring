@@ -74,5 +74,44 @@ async function getUserById(id) {
   return result.rows[0] || null;
 }
 
-module.exports = { createUser, verifyCredentials, getUserById };
+/**
+ * Updates a user's display name.
+ */
+async function updateUserName(id, name) {
+  const result = await query(
+    `UPDATE users SET name = $1 WHERE id = $2
+     RETURNING id, name, email, created_at`,
+    [name.trim(), id]
+  );
+  return result.rows[0] || null;
+}
+
+/**
+ * Verifies currentPassword, then sets a new bcrypt hash.
+ * Never returns or logs the password.
+ */
+async function changeUserPassword(id, currentPassword, newPassword) {
+  const result = await query(
+    `SELECT password_hash FROM users WHERE id = $1`,
+    [id]
+  );
+  const user = result.rows[0];
+  if (!user) {
+    const e = new Error('User not found');
+    e.status = 404; e.code = 'NOT_FOUND';
+    throw e;
+  }
+
+  const match = await bcrypt.compare(currentPassword, user.password_hash);
+  if (!match) {
+    const e = new Error('Current password is incorrect');
+    e.status = 400; e.code = 'INVALID_CREDENTIALS';
+    throw e;
+  }
+
+  const hash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+  await query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [hash, id]);
+}
+
+module.exports = { createUser, verifyCredentials, getUserById, updateUserName, changeUserPassword };
 

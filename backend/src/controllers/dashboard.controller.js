@@ -1,5 +1,5 @@
 'use strict';
-const { getDashboardSummary, getResponseTimeData } = require('../services/dashboard.service');
+const { getDashboardSummary, getResponseTimeData, getPerformanceData } = require('../services/dashboard.service');
 
 const VALID_RANGES = new Set(['24h', '7d', '30d']);
 
@@ -7,7 +7,7 @@ const VALID_RANGES = new Set(['24h', '7d', '30d']);
 async function summary(req, res, next) {
   try {
     const range = VALID_RANGES.has(req.query.range) ? req.query.range : '24h';
-    const data = await getDashboardSummary(req.userId, range);
+    const data  = await getDashboardSummary(req.userId, range);
     return res.json(data);
   } catch (err) { next(err); }
 }
@@ -16,9 +16,19 @@ async function summary(req, res, next) {
 async function responseTime(req, res, next) {
   try {
     const range = VALID_RANGES.has(req.query.range) ? req.query.range : '24h';
-    const data = await getResponseTimeData(req.userId, range);
+    const data  = await getResponseTimeData(req.userId, range);
     return res.json({ range, data });
   } catch (err) { next(err); }
 }
 
-module.exports = { summary, responseTime };
+/** GET /api/dashboard/performance */
+async function performance(req, res, next) {
+  try {
+    const range     = VALID_RANGES.has(req.query.range) ? req.query.range : '24h';
+    const websiteId = req.query.website_id ? parseInt(req.query.website_id, 10) : null;
+    const data      = await getPerformanceData(req.userId, range, websiteId);
+    return res.json(data);
+  } catch (err) { next(err); }
+}
+
+module.exports = { summary, responseTime, performance };
