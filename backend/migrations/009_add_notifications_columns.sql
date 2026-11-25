@@ -6,3 +6,4 @@ ALTER TABLE notifications
 -- Index so the notification history page loads fast
 CREATE INDEX IF NOT EXISTS idx_notifications_channel_id
   ON notifications (channel_id);
+

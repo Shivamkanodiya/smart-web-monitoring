@@ -313,3 +313,165 @@ node scripts/unit-test.js
 # Expected: Passed: 37  |  Failed: 0
 ```
 
+
+---
+
+## Phase 3 — Incidents & Alerts
+
+### Additional environment variables
+
+| Variable | Required | Placeholder | Where to get it |
+|---|---|---|---|
+| `SMTP_HOST` | For email | `smtp.gmail.com` | Use `smtp.gmail.com` for Gmail |
+| `SMTP_PORT` | For email | `587` | 587 (STARTTLS) or 465 (SSL) |
+| `SMTP_USER` | For email | `your-gmail-address@gmail.com` | Your Gmail address |
+| `SMTP_PASS` | For email | `your-gmail-app-password-here` | **Gmail App Password** — see below |
+| `SMTP_FROM` | For email | same as SMTP_USER | Display "from" address |
+| `TELEGRAM_BOT_TOKEN` | For Telegram | `your-telegram-bot-token-here` | **BotFather** — see below |
+
+#### How to get a Gmail App Password
+1. Go to [myaccount.google.com/security](https://myaccount.google.com/security)
+2. Enable **2-Step Verification** if not already on
+3. Search for **App passwords** → Select app: "Mail", device: "Other" → type "WebMonitor"
+4. Copy the 16-character password → paste as `SMTP_PASS`
+
+> Do NOT use your regular Gmail password — it won't work. App passwords only work with 2FA enabled.
+
+#### How to create a Telegram bot and get a chat ID
+1. Open Telegram, search for **@BotFather**
+2. Send `/newbot`, follow prompts, copy the **token** (format: `123456:ABC-DEF…`) → `TELEGRAM_BOT_TOKEN`
+3. Start a chat with your new bot (send it `/start`)
+4. Visit `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates` in a browser
+5. Find `"chat": { "id": 123456789 }` — that number is your **chat ID** (use as the channel target)
+
+> For a group/channel: add the bot to the group, send a message, check getUpdates for the negative ID.
+
+#### How to create a Discord webhook
+1. Open your Discord server → channel settings → **Integrations** → **Webhooks**
+2. Click **New Webhook**, copy the URL
+3. The URL starts with `https://discord.com/api/webhooks/` — use it as the channel target
+
+### Additional setup
+
+```bash
+cd backend
+npm install       # installs nodemailer
+npm run migrate   # applies migration 009 (adds channel_id + error_message to notifications)
+```
+
+### Manual tests
+
+#### 1. List notification channels (creates default email channel lazily)
+```
+GET http://localhost:4000/api/notification-channels
+Authorization: Bearer <accessToken>
+
+Expected: 200 { "channels": [{ "type": "email", "target": "al***@example.com", ... }] }
+Note: a default email channel is auto-created on first call.
+```
+
+#### 2. Add a Telegram channel
+```
+POST http://localhost:4000/api/notification-channels
+Authorization: Bearer <accessToken>
+Content-Type: application/json
+
+{ "type": "telegram", "target": "123456789" }
+
+Expected: 201 { "channel": { "type": "telegram", "target": "****6789", ... } }
+```
+
+#### 3. Add a Discord channel
+```
+POST http://localhost:4000/api/notification-channels
+{ "type": "discord", "target": "https://discord.com/api/webhooks/12345/mysecret" }
+
+Expected: 201 — target is masked in response (only last 4 chars visible)
+```
+
+#### 4. Invalid Discord URL rejected
+```
+POST http://localhost:4000/api/notification-channels
+{ "type": "discord", "target": "https://evil.com/hooks/something" }
+
+Expected: 400 { "error": { "code": "VALIDATION_ERROR" } }
+```
+
+#### 5. Send a test alert
+```
+POST http://localhost:4000/api/notification-channels/<id>/test
+Authorization: Bearer <accessToken>
+
+Expected: 200 { "message": "Test alert sent via email" }
+Check your email/Telegram/Discord for the test message.
+If SMTP is not configured: returns 200 but delivery_status = 'failed' in notifications log.
+```
+
+#### 6. Incident flow — open + alert
+```
+# 1. Set ALLOW_PRIVATE_URLS=true, start test-server, add a website pointing to /error
+# 2. Wait for the checker to run (up to ~1 min + 20s retries)
+# 3. Check incidents:
+
+GET http://localhost:4000/api/incidents
+Authorization: Bearer <accessToken>
+
+Expected: 200 { "incidents": [{ "status": "OPEN", "failure_type": "http_5xx", ... }] }
+
+# 4. Check your email/Telegram/Discord for the DOWN alert.
+# 5. Check notification log:
+
+GET http://localhost:4000/api/notifications
+Expected: delivery_status = "sent" (or "failed" if channel not configured)
+```
+
+#### 7. Recovery — incident closes + alert sent
+```
+# 1. Stop the test server: POST http://localhost:7777/stop  → website goes DOWN
+# 2. Restart test server: node tools/test-server.js
+# 3. Wait for next check cycle
+# 4. GET /api/incidents — incident.status should be "RESOLVED", resolved_at is set
+# 5. GET /api/notifications — a "recovery" notification should appear
+```
+
+#### 8. Exactly one incident per outage
+```
+# While a website is DOWN, run multiple check cycles.
+# GET /api/incidents?website_id=<id>&status=OPEN
+# Expected: exactly 1 OPEN incident (never 2 for the same site)
+```
+
+#### 9. Wrong credentials fail gracefully
+```
+# Set SMTP_PASS to a wrong value, restart server
+# Trigger a DOWN→UP transition
+# GET /api/notifications
+# Expected: delivery_status = "failed", error_message contains the SMTP error
+# The scheduler continues checking other websites normally.
+```
+
+#### 10. Cross-user isolation
+```
+# Log in as Bob. Try to list Alice's incidents:
+GET http://localhost:4000/api/incidents?website_id=<alice_website_id>
+Authorization: Bearer <bob_token>
+Expected: 200 { "incidents": [] }  — empty, not 403 (filter, not error)
+```
+
+#### 11. Incident detail with related checks
+```
+GET http://localhost:4000/api/incidents/<id>
+Authorization: Bearer <accessToken>
+
+Expected: 200 {
+  "incident": { "id": N, "status": "OPEN|RESOLVED", ... },
+  "checks": [ { "status": "DOWN", "checked_at": "...", ... }, ... ]
+}
+```
+
+#### 12. Automated unit tests (71 total — no DB or credentials needed)
+```bash
+cd backend
+node scripts/unit-test.js
+# Expected: Passed: 71  |  Failed: 0
+```

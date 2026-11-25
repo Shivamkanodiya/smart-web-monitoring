@@ -7,3 +7,4 @@ router.use(requireAuth);
 router.get('/',    list);
 router.get('/:id', getOne);
 module.exports = router;
+

@@ -100,3 +100,4 @@ function appErr(status, code, message) {
 const VALID_TYPES = new Set(['email', 'telegram', 'discord']);
 
 module.exports = { validateChannelTarget, maskTarget, VALID_TYPES };
+

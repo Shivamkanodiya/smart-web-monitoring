@@ -74,3 +74,4 @@ async function sendTest(req, res, next) {
 }
 
 module.exports = { list, create, update, remove, getOne, sendTest };
+

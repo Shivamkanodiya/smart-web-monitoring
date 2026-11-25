@@ -16,7 +16,8 @@ const { getEnabledRawChannels } = require('./notification-channels.service');
 function isSmtpConfigured() {
   return !!(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS &&
             env.SMTP_HOST !== 'your-smtp-host-here' &&
-            env.SMTP_USER !== 'your-smtp-user-here');
+            env.SMTP_USER !== 'your-smtp-user-here' &&
+            env.SMTP_PASS !== 'your-gmail-app-password-here');
 }
 
 function isTelegramConfigured() {
@@ -182,3 +183,4 @@ async function sendTestAlert(channel, userId) {
 }
 
 module.exports = { sendAlerts, sendTestAlert, isSmtpConfigured, isTelegramConfigured };
+

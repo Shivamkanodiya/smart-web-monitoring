@@ -33,3 +33,4 @@ async function getOne(req, res, next) {
 }
 
 module.exports = { list, getOne };
+

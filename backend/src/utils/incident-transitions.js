@@ -24,3 +24,4 @@ function determineIncidentAction(prevStatus, newStatus, hasOpenIncident) {
 }
 
 module.exports = { determineIncidentAction };
+

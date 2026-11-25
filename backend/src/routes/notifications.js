@@ -6,3 +6,4 @@ const router = Router();
 router.use(requireAuth);
 router.get('/', list);
 module.exports = router;
+
