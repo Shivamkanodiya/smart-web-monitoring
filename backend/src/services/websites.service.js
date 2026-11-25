@@ -18,11 +18,19 @@ function notFound(id) {
  */
 async function listWebsites(userId) {
   const result = await query(
-    `SELECT id, name, url, interval_minutes, timeout_seconds,
-            degraded_threshold_ms, status, is_paused, last_checked_at, created_at
-     FROM websites
-     WHERE user_id = $1
-     ORDER BY created_at DESC`,
+    `SELECT w.id, w.name, w.url, w.interval_minutes, w.timeout_seconds,
+            w.degraded_threshold_ms, w.status, w.is_paused, w.last_checked_at, w.created_at,
+            cr.http_code AS last_http_code, cr.response_ms AS last_response_ms
+     FROM websites w
+     LEFT JOIN LATERAL (
+       SELECT http_code, response_ms
+       FROM check_results
+       WHERE website_id = w.id
+       ORDER BY checked_at DESC
+       LIMIT 1
+     ) cr ON true
+     WHERE w.user_id = $1
+     ORDER BY w.created_at DESC`,
     [userId]
   );
   return result.rows;
@@ -62,10 +70,18 @@ async function createWebsite(userId, { name, url, interval_minutes, timeout_seco
  */
 async function getWebsite(websiteId, userId) {
   const result = await query(
-    `SELECT id, name, url, interval_minutes, timeout_seconds,
-            degraded_threshold_ms, status, is_paused, last_checked_at, created_at
-     FROM websites
-     WHERE id = $1 AND user_id = $2`,
+    `SELECT w.id, w.name, w.url, w.interval_minutes, w.timeout_seconds,
+            w.degraded_threshold_ms, w.status, w.is_paused, w.last_checked_at, w.created_at,
+            cr.http_code AS last_http_code, cr.response_ms AS last_response_ms
+     FROM websites w
+     LEFT JOIN LATERAL (
+       SELECT http_code, response_ms
+       FROM check_results
+       WHERE website_id = w.id
+       ORDER BY checked_at DESC
+       LIMIT 1
+     ) cr ON true
+     WHERE w.id = $1 AND w.user_id = $2`,
     [websiteId, userId]
   );
   if (!result.rows[0]) throw notFound(websiteId);

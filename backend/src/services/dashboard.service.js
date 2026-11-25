@@ -39,6 +39,15 @@ async function getDashboardSummary(userId, range) {
   );
   const agg = aggResult.rows[0];
 
+  // ── Open incidents count ───────────────────────────────────────────────────
+  const incResult = await query(
+    `SELECT COUNT(*) AS open_incidents
+     FROM incidents i
+     JOIN websites w ON i.website_id = w.id
+     WHERE w.user_id = $1 AND i.status = 'OPEN'`,
+    [userId]
+  );
+
   const totalChecks = parseInt(agg.total_checks, 10) || 0;
   const goodChecks  = parseInt(agg.good_checks,  10) || 0;
   const uptimePercent = totalChecks > 0
@@ -57,8 +66,42 @@ async function getDashboardSummary(userId, range) {
     uptimePercent,
     avgResponseMs: agg.avg_response_ms ? parseInt(agg.avg_response_ms, 10) : null,
     totalChecks,
+    openIncidents: parseInt(incResult.rows[0].open_incidents, 10),
   };
 }
 
-module.exports = { getDashboardSummary };
+/**
+ * Returns time-bucketed average response time for the chart.
+ * Buckets: 24h → by hour, 7d/30d → by day.
+ * Only counts UP/DEGRADED checks (DOWN has no meaningful response time).
+ *
+ * @param {number} userId
+ * @param {string} range  '24h' | '7d' | '30d'
+ * @returns {Array<{ time: string, avgMs: number }>}
+ */
+async function getResponseTimeData(userId, range) {
+  const rangeHours = parseRangeToHours(range);
+  const bucket = rangeHours <= 24 ? 'hour' : 'day';
 
+  const result = await query(
+    `SELECT
+       date_trunc($1, cr.checked_at)                                AS bucket,
+       ROUND(AVG(cr.response_ms))::int                             AS avg_ms
+     FROM check_results cr
+     JOIN websites w ON cr.website_id = w.id
+     WHERE w.user_id = $2
+       AND cr.checked_at >= NOW() - ($3 || ' hours')::interval
+       AND cr.status IN ('UP', 'DEGRADED')
+       AND cr.response_ms IS NOT NULL
+     GROUP BY 1
+     ORDER BY 1 ASC`,
+    [bucket, userId, rangeHours]
+  );
+
+  return result.rows.map((r) => ({
+    time: r.bucket,
+    avgMs: r.avg_ms,
+  }));
+}
+
+module.exports = { getDashboardSummary, getResponseTimeData };

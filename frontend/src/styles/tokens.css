@@ -1,0 +1,85 @@
+/* ============================================================
+   tokens.css  –  Design system tokens for WebMonitor
+   All CSS custom properties. Swap this file's values in
+   Phase 6 for dark-mode without touching any component.
+   ============================================================ */
+
+:root {
+  /* ── Fonts ───────────────────────────────────────────────── */
+  --font-ui:   'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+
+  /* ── Sidebar ─────────────────────────────────────────────── */
+  --sidebar-bg:          #0B1530;
+  --sidebar-hover:       #111C3D;
+  --sidebar-active-bg:   rgba(37, 99, 235, 0.12);
+  --sidebar-active-bar:  #2563EB;
+  --sidebar-text:        #A9B4D0;
+  --sidebar-active-text: #FFFFFF;
+  --sidebar-width:       260px;
+  --sidebar-width-icon:  72px;
+
+  /* ── App shell ───────────────────────────────────────────── */
+  --app-bg:     #F5F7FB;
+  --card-bg:    #FFFFFF;
+  --border:     #E6EAF2;
+  --text-primary: #0F172A;
+  --text-muted:   #64748B;
+  --text-on-dark: #FFFFFF;
+
+  /* ── Brand / interactive ─────────────────────────────────── */
+  --blue:       #2563EB;
+  --blue-hover: #1D4ED8;
+  --blue-tint:  rgba(37, 99, 235, 0.10);
+
+  /* ── Status colours ──────────────────────────────────────── */
+  --green:      #16A34A;
+  --green-tint: rgba(22, 163, 74,  0.10);
+  --red:        #DC2626;
+  --red-tint:   rgba(220, 38, 38,  0.10);
+  --amber:      #F59E0B;
+  --amber-tint: rgba(245, 158, 11, 0.10);
+  --purple:     #7C3AED;
+  --purple-tint:rgba(124, 58, 237, 0.10);
+  --gray:       #64748B;
+  --gray-tint:  rgba(100, 116, 139, 0.10);
+
+  /* ── Shadows ─────────────────────────────────────────────── */
+  --shadow-card:  0 1px 2px rgba(15,23,42,.04), 0 8px 24px rgba(15,23,42,.06);
+  --shadow-hover: 0 2px 4px rgba(15,23,42,.06), 0 12px 32px rgba(15,23,42,.10);
+  --shadow-modal: 0 24px 64px rgba(15,23,42,.20);
+
+  /* ── Radius ──────────────────────────────────────────────── */
+  --radius-card: 16px;
+  --radius-btn:  10px;
+  --radius-pill: 999px;
+  --radius-sm:   8px;
+
+  /* ── Spacing (8px grid) ──────────────────────────────────── */
+  --space-1:  4px;
+  --space-2:  8px;
+  --space-3:  12px;
+  --space-4:  16px;
+  --space-5:  20px;
+  --space-6:  24px;
+  --space-8:  32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* ── Typography ──────────────────────────────────────────── */
+  --text-xs:   12px;
+  --text-sm:   13px;
+  --text-base: 14px;
+  --text-md:   16px;
+  --text-lg:   18px;
+  --text-xl:   24px;
+  --text-2xl:  30px;
+
+  /* ── Transitions ─────────────────────────────────────────── */
+  --transition-fast:   150ms ease;
+  --transition-normal: 200ms ease;
+
+  /* ── Layout ──────────────────────────────────────────────── */
+  --content-max-width: 1400px;
+  --header-height:     64px;
+}

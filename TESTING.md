@@ -475,3 +475,123 @@ cd backend
 node scripts/unit-test.js
 # Expected: Passed: 71  |  Failed: 0
 ```
+
+
+---
+
+## Phase 4: Dashboard Shell, Overview & Websites (Frontend)
+
+### Install frontend dependencies
+```bash
+cd frontend
+npm install
+```
+> This adds `react-router-dom` and `lucide-react` (newly added to package.json).
+
+### Run frontend dev server
+```bash
+# Terminal 1 — backend
+cd backend
+npm start
+
+# Terminal 2 — frontend (proxies /api to localhost:4000)
+cd frontend
+npm run dev
+# Open: http://localhost:5173
+```
+
+### Environment variables
+
+| Variable       | File                       | Purpose                                              |
+|----------------|----------------------------|------------------------------------------------------|
+| `VITE_API_URL` | `frontend/.env.example`    | Base URL for API. Leave empty in dev (Vite proxy). In production set to your Render backend URL. |
+
+Copy and edit:
+```bash
+cp frontend/.env.example frontend/.env
+# VITE_API_URL=   ← leave blank for local dev
+```
+
+### New backend endpoints (Phase 4 additions)
+
+| Method | Endpoint                        | Change                                            |
+|--------|---------------------------------|---------------------------------------------------|
+| GET    | `/api/websites`                 | Now includes `last_http_code`, `last_response_ms` via LATERAL join |
+| GET    | `/api/websites/:id`             | Same LATERAL join added                            |
+| GET    | `/api/dashboard/summary`        | Now includes `openIncidents` count                 |
+| GET    | `/api/dashboard/response-time`  | **New** — time-bucketed avg response time (24h→hourly, 7d/30d→daily) |
+
+### Manual test checklist
+
+#### 1. Signup
+- Visit `http://localhost:5173/signup`
+- Fill name, email, password (≥8 chars)
+- Should redirect to `/overview`
+
+#### 2. Login
+- Visit `http://localhost:5173/login`
+- Inline validation shows on blur
+- Correct credentials → redirects to `/overview`
+- Wrong credentials → red error banner, no crash
+
+#### 3. Overview page
+- 5 stat cards show real data from `/api/dashboard/summary`
+- Range selector (24h / 7d / 30d) refetches both summary and chart
+- Response time chart renders (or shows empty state if no checks yet)
+- Uptime card shows percentage + progress bar
+- Cards link to filtered pages
+
+#### 4. Monitored Websites page
+- Table shows all websites with status pill, HTTP code (mono), response time, last checked
+- Empty state shown if no websites
+- "Add Website" opens modal with validation
+  - URL must start with `http://` or `https://`
+  - Interval minimum 5 min; timeout 5–30 s; degraded threshold ≥100 ms
+  - Backend SSRF validation also runs
+- Edit pencil opens pre-filled form
+- Delete opens confirm dialog → deletes on confirm
+- Toast appears on success/error
+
+#### 5. Website Detail page
+- Breadcrumb: Websites → [name]
+- 4 stat chips: Status pill, HTTP code, response time, last checked (relative)
+- Response time chart for the selected range
+- Check history table with pagination (20 per page)
+- Related incidents table (clickable → slide-in panel)
+
+#### 6. Incident panel
+- Click any incident row → panel slides in from right
+- Shows: badge (OPEN/RESOLVED), failure type, HTTP code, started at, resolved at, duration
+- Related checks listed below
+- Close via × or Escape key
+
+#### 7. Protected routes
+- Visiting `/overview` without being logged in → redirects to `/login`
+- After logout → all pages redirect to `/login`
+- Refresh page → token auto-refreshed from HttpOnly cookie; stay logged in
+
+#### 8. Polling
+- Overview and Websites pages poll every 60 seconds (check Network tab)
+
+#### 9. Responsive layout
+- **Desktop (>900px):** full 260px sidebar
+- **Tablet (600–900px):** 72px icon-only sidebar (hover to see tooltips via browser title)
+- **Phone (<600px):** sidebar hidden; hamburger menu opens drawer overlay
+
+#### 10. Placeholder pages
+- Incidents / Performance / Notifications / Settings show "Phase 5" message
+
+#### 11. Toast messages
+- Add/edit/delete website → green success toast auto-dismisses after 4 s
+- Failed save → red error toast
+
+#### 12. New backend endpoint test
+```
+GET http://localhost:4000/api/dashboard/response-time?range=24h
+Authorization: Bearer <accessToken>
+
+Expected: 200 {
+  "range": "24h",
+  "data": [ { "time": "2024-01-15T10:00:00.000Z", "avgMs": 234 }, ... ]
+}
+```
