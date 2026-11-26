@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
-import { Eye, EyeOff, LogOut } from 'lucide-react';
+import { Eye, EyeOff, LogOut, Copy, Check, ExternalLink } from 'lucide-react';
 import { Header }     from '../components/layout/Header';
 import { Skeleton }   from '../components/ui/Skeleton';
 import { ErrorState } from '../components/ui/ErrorState';
@@ -150,9 +150,24 @@ export default function Settings() {
   const navigate = useNavigate();
   const toast    = useToast();
   const [displayName, setDisplayName] = useState(user?.name || '');
+  const [copied, setCopied] = useState(false);
 
   const { data: wsData } = useFetch(useCallback(() => websitesApi.list(), []), []);
   const wsCount = wsData?.length ?? null;
+
+  const statusSlug = user?.status_slug;
+  const publicUrl  = statusSlug ? `${window.location.origin}/status/${statusSlug}` : null;
+
+  async function copyUrl() {
+    if (!publicUrl) return;
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error('Could not copy to clipboard');
+    }
+  }
 
   async function handleLogout() {
     await logout();
@@ -200,6 +215,41 @@ export default function Settings() {
         <div className="settings-section">
           <h2 className="settings-title">Change Password</h2>
           <ChangePasswordForm />
+        </div>
+
+        {/* Public status page */}
+        <div className="settings-section">
+          <h2 className="settings-title">Public Status Page</h2>
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
+            Share this link so anyone can see the uptime of your public websites — no login required.
+            Mark a website as public in its Add/Edit form.
+          </p>
+          {publicUrl ? (
+            <div className="share-link-row">
+              <span className="share-link-url">{publicUrl}</span>
+              <a
+                href={publicUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-secondary btn-sm"
+                title="Open in new tab"
+                style={{ display: 'flex', alignItems: 'center', gap: 4 }}
+              >
+                <ExternalLink size={13} />
+              </a>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={copyUrl}
+                style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 72 }}
+              >
+                {copied ? <><Check size={13} /> Copied!</> : <><Copy size={13} /> Copy</>}
+              </button>
+            </div>
+          ) : (
+            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+              Status page URL not available yet.
+            </p>
+          )}
         </div>
 
         {/* Danger zone */}

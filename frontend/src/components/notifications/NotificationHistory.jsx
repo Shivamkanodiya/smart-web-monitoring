@@ -1,12 +1,12 @@
 import { useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Bell, CheckCircle, XCircle } from 'lucide-react';
-import { Skeleton, SkeletonRow } from '../components/ui/Skeleton';
-import { EmptyState }     from '../components/ui/EmptyState';
-import { ErrorState }     from '../components/ui/ErrorState';
-import { useFetch }       from '../hooks/useFetch';
-import { notificationsApi } from '../services/notificationsApi';
-import { formatLocalTime } from '../utils/formatters';
+import { Skeleton, SkeletonRow } from '../ui/Skeleton';
+import { EmptyState }     from '../ui/EmptyState';
+import { ErrorState }     from '../ui/ErrorState';
+import { useFetch }       from '../../hooks/useFetch';
+import { notificationsApi } from '../../services/notificationsApi';
+import { formatLocalTime } from '../../utils/formatters';
 
 const TYPE_LABELS = { failure: 'Failure', recovery: 'Recovery', test: 'Test' };
 const CHANNEL_LABELS = { email: '📧 Email', telegram: '✈️ Telegram', discord: '🎮 Discord' };

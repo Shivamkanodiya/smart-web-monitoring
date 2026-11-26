@@ -16,6 +16,8 @@ const internalRouter              = require('./routes/internal');
 const incidentsRouter             = require('./routes/incidents');
 const notificationsRouter         = require('./routes/notifications');
 const notificationChannelsRouter  = require('./routes/notification-channels');
+const publicRouter                = require('./routes/public');
+const exportRouter                = require('./routes/export');
 
 const app = express();
 
@@ -61,6 +63,8 @@ app.use('/api/internal',               internalRouter);
 app.use('/api/incidents',              incidentsRouter);
 app.use('/api/notifications',          notificationsRouter);
 app.use('/api/notification-channels',  notificationChannelsRouter);
+app.use('/api/public',                 publicRouter);
+app.use('/api/export',                 exportRouter);
 
 // ── 404 ───────────────────────────────────────────────────────────────────────
 app.use((_req, res) => {

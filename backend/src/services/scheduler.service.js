@@ -18,7 +18,8 @@ const CONCURRENCY = 5;
  */
 async function getDueWebsites() {
   const result = await query(
-    `SELECT id, user_id, name, url, interval_minutes, timeout_seconds, degraded_threshold_ms, status
+    `SELECT id, user_id, name, url, interval_minutes, timeout_seconds, degraded_threshold_ms,
+            status, expected_keyword
      FROM websites
      WHERE is_paused = false
        AND (

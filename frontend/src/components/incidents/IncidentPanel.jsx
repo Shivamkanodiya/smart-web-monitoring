@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
-import { X, AlertTriangle, CheckCircle } from 'lucide-react';
-import { useFetch }  from '../../hooks/useFetch';
-import { incidentsApi } from '../../services/incidentsApi';
-import { StatusPill }   from '../ui/StatusPill';
-import { Skeleton }     from '../ui/Skeleton';
+import { useEffect, useState, useCallback } from 'react';
+import { X, AlertTriangle, CheckCircle, Trash2 } from 'lucide-react';
+import { useFetch }           from '../../hooks/useFetch';
+import { incidentsApi }       from '../../services/incidentsApi';
+import { incidentNotesApi }   from '../../services/incidentNotesApi';
+import { StatusPill }         from '../ui/StatusPill';
+import { Skeleton }           from '../ui/Skeleton';
+import { useToast }           from '../ui/ToastContext';
 import { formatLocalTime, formatDuration } from '../../utils/formatters';
 
 function Badge({ status }) {
@@ -16,8 +18,95 @@ function Badge({ status }) {
   );
 }
 
+function NotesSection({ incidentId }) {
+  const toast = useToast();
+  const [body, setBody]   = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const { data, loading, refetch } = useFetch(
+    useCallback(() => incidentNotesApi.list(incidentId), [incidentId]),
+    [incidentId]
+  );
+  const notes = data?.notes || [];
+
+  async function handleAdd(e) {
+    e.preventDefault();
+    if (!body.trim()) return;
+    setSaving(true);
+    try {
+      await incidentNotesApi.create(incidentId, body.trim());
+      setBody('');
+      await refetch();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to add note');
+    } finally { setSaving(false); }
+  }
+
+  async function handleDelete(noteId) {
+    try {
+      await incidentNotesApi.remove(incidentId, noteId);
+      await refetch();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to delete note');
+    }
+  }
+
+  return (
+    <div style={{ marginTop: 'var(--space-6)' }}>
+      <div style={{
+        fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-muted)',
+        letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: 'var(--space-3)',
+      }}>
+        Notes
+      </div>
+
+      {loading && <Skeleton style={{ height: 48 }} />}
+
+      {!loading && notes.length > 0 && (
+        <div className="notes-list">
+          {notes.map((n) => (
+            <div key={n.id} className="note-item">
+              <div className="note-item-header">
+                <span className="note-time">{formatLocalTime(n.created_at)}</span>
+                <button
+                  className="action-btn danger"
+                  title="Delete note"
+                  onClick={() => handleDelete(n.id)}
+                  style={{ padding: '2px 4px' }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+              <div className="note-body">{n.body}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <form onSubmit={handleAdd} className="note-add-form">
+        <textarea
+          className="form-input"
+          placeholder="Add a note (cause, fix applied…)"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          rows={3}
+        />
+        <div>
+          <button
+            type="submit"
+            className="btn btn-primary btn-sm"
+            disabled={saving || !body.trim()}
+          >
+            {saving ? 'Saving…' : 'Add Note'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 /**
- * IncidentPanel  –  Slide-in panel from right showing incident detail + checks.
+ * IncidentPanel  –  Slide-in panel from right showing incident detail + checks + notes.
  */
 export function IncidentPanel({ incidentId, onClose }) {
   const { data, loading } = useFetch(
@@ -32,7 +121,7 @@ export function IncidentPanel({ incidentId, onClose }) {
     return () => document.removeEventListener('keydown', h);
   }, [onClose]);
 
-  const inc = data?.incident;
+  const inc    = data?.incident;
   const checks = data?.checks || [];
 
   const duration = inc
@@ -95,7 +184,7 @@ export function IncidentPanel({ incidentId, onClose }) {
                     letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: 'var(--space-3)' }}>
                     Related Checks ({checks.length})
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', marginBottom: 'var(--space-4)' }}>
                     {checks.slice(0, 20).map((c) => (
                       <div key={c.id} style={{
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -114,6 +203,9 @@ export function IncidentPanel({ incidentId, onClose }) {
                   </div>
                 </>
               )}
+
+              {/* Notes section */}
+              <NotesSection incidentId={incidentId} />
             </>
           )}
         </div>

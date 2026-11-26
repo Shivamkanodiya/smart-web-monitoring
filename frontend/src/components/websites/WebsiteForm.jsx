@@ -7,6 +7,8 @@ const DEFAULTS = {
   interval_minutes: 5,
   timeout_seconds: 10,
   degraded_threshold_ms: 1000,
+  expected_keyword: '',
+  is_public: false,
 };
 
 function validate(fields) {
@@ -22,13 +24,16 @@ function validate(fields) {
 
 /**
  * WebsiteForm  –  Modal form for add / edit website.
+ * Phase 6: adds expected_keyword and is_public fields.
  */
 export function WebsiteForm({ initial, onSave, onClose, loading, serverError }) {
   const [fields, setFields] = useState({ ...DEFAULTS, ...initial });
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
 
-  useEffect(() => { if (initial) setFields({ ...DEFAULTS, ...initial }); }, [initial]);
+  useEffect(() => {
+    if (initial) setFields({ ...DEFAULTS, ...initial, expected_keyword: initial.expected_keyword || '', is_public: !!initial.is_public });
+  }, [initial]);
 
   function set(key, val) {
     setFields((f) => ({ ...f, [key]: val }));
@@ -48,6 +53,8 @@ export function WebsiteForm({ initial, onSave, onClose, loading, serverError }) 
       interval_minutes:       Number(fields.interval_minutes),
       timeout_seconds:        Number(fields.timeout_seconds),
       degraded_threshold_ms:  Number(fields.degraded_threshold_ms),
+      expected_keyword:       fields.expected_keyword.trim() || null,
+      is_public:              !!fields.is_public,
     });
   }
 
@@ -125,12 +132,41 @@ export function WebsiteForm({ initial, onSave, onClose, loading, serverError }) 
           </div>
         </div>
 
-        <div className="form-group" style={{ marginBottom: 0 }}>
+        <div className="form-group">
           <label className="form-label" htmlFor="wf-degraded">Degraded threshold (ms)</label>
           <input id="wf-degraded" type="number" min="100" {...field('degraded_threshold_ms')} />
           <span className="form-hint">Response time above this is flagged as DEGRADED</span>
           {touched.degraded_threshold_ms && liveErrors.degraded_threshold_ms &&
             <span className="form-error">{liveErrors.degraded_threshold_ms}</span>}
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="wf-keyword">Expected keyword <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+          <input
+            id="wf-keyword"
+            type="text"
+            placeholder="e.g. OK or some text that must appear"
+            style={{ fontFamily: 'var(--font-mono)' }}
+            value={fields.expected_keyword}
+            onChange={(e) => set('expected_keyword', e.target.value)}
+            className="form-input"
+          />
+          <span className="form-hint">If set, the page body must contain this exact text (case-sensitive). Missing keyword counts as DOWN.</span>
+        </div>
+
+        <div className="form-group" style={{ marginBottom: 0 }}>
+          <label className="form-toggle-row" htmlFor="wf-public">
+            <input
+              id="wf-public"
+              type="checkbox"
+              checked={!!fields.is_public}
+              onChange={(e) => set('is_public', e.target.checked)}
+            />
+            <span className="form-toggle-label">Show on public status page</span>
+          </label>
+          <span className="form-hint" style={{ marginLeft: 28 }}>
+            When enabled, this website's status appears on your public status page (no URL is revealed).
+          </span>
         </div>
       </form>
     </Modal>

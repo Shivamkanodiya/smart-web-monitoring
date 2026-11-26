@@ -692,3 +692,215 @@ Expected: 200 {
 
 #### Existing Phase 4 requirements
 All still hold: protected routes, polling, responsive layout, tokens, skeletons, empty/error states.
+
+
+---
+
+## Phase 6 — Quick-win Features
+
+### Schema migration
+
+Run before starting the backend:
+
+```bash
+cd backend
+npm run migrate
+```
+
+Migration `010_phase6_schema.sql` adds:
+- `websites.expected_keyword` (text, nullable)
+- `websites.is_public` (boolean, default false)
+- `users.status_slug` (20-char unique random slug, backfilled for existing users)
+- `maintenance_windows (id, website_id, starts_at, ends_at, created_at)` with `CHECK (ends_at > starts_at)`
+- `incident_notes (id, incident_id, user_id, body, created_at)`
+- Indexes on `maintenance_windows.website_id` and `incident_notes.incident_id`
+
+> `websites.status` and `check_results.status` use VARCHAR(20) with no CHECK constraint — the new `MAINTENANCE` value is accepted without migration changes.
+
+---
+
+### New backend routes
+
+#### Pause / Resume
+```
+PATCH /api/websites/:id/pause
+Authorization: Bearer <token>
+Body: { "paused": true }
+
+Expected 200: { "message": "Website paused" }
+```
+
+Verify: website is skipped by next scheduler run; `is_paused` appears in GET /api/websites response.
+
+#### Maintenance Windows
+```
+GET  /api/websites/:id/maintenance        → 200 { windows: [...] }
+POST /api/websites/:id/maintenance        → 201 { window: { id, starts_at, ends_at, ... } }
+  Body: { "starts_at": "ISO8601", "ends_at": "ISO8601" }
+  Validation: ends_at must be after starts_at
+DELETE /api/websites/:id/maintenance/:windowId → 200 { message: "Maintenance window deleted" }
+```
+
+Verify: During an active window, check results are stored as `status = MAINTENANCE`, no incident is opened, no alert is sent.
+
+#### Incident Notes
+```
+GET    /api/incidents/:id/notes              → 200 { notes: [{ id, body, created_at }] }
+POST   /api/incidents/:id/notes             → 201 { note: { id, body, created_at } }
+  Body: { "body": "Root cause: deploy v2.3..." }
+DELETE /api/incidents/:id/notes/:noteId     → 200 { message: "Note deleted" }
+```
+
+Verify: User can only access notes on their own incidents (403 otherwise). DELETE only works on own notes.
+
+#### Public Status Page
+```
+GET /api/public/status/:slug
+No auth required. Rate limited: 60 req/min per IP.
+
+Expected 200:
+{
+  "overall": "operational" | "degraded" | "down",
+  "websites": [
+    {
+      "id": 1,
+      "name": "My Site",
+      "status": "UP",
+      "uptime30d": 99.72,
+      "dailyBuckets": [
+        { "date": "2026-11-26", "status": "up" },
+        ...30 entries total
+      ]
+    }
+  ]
+}
+
+Expected 404: { "message": "Status page not found" }
+```
+
+Verify:
+- Response contains **NO** URL, email, error_type, or incident details
+- Unknown slug → 404
+- User with no public websites → 200 with empty `websites` array
+
+#### CSV Export (auth required)
+```
+GET /api/export/results.csv?website_id=1&range=24h
+GET /api/export/results.csv?website_id=1&range=7d
+GET /api/export/results.csv?website_id=1&range=30d
+GET /api/export/incidents.csv
+GET /api/export/incidents.csv?status=OPEN&website_id=1
+```
+
+Verify:
+- Returns `Content-Type: text/csv; charset=utf-8`
+- `Content-Disposition: attachment; filename=...`
+- Columns in results CSV: `id,website_id,status,http_code,response_ms,error_type,checked_at`
+- Columns in incidents CSV: `id,website_id,website_name,failure_type,http_code,started_at,resolved_at,duration_ms,status`
+- Commas and quotes in cell values are properly escaped
+- Cells starting with `=`, `+`, `-`, `@` are prefixed with `'` to prevent formula injection
+
+#### Updated PUT /api/websites/:id and POST /api/websites
+Both now accept `expected_keyword` (string | null) and `is_public` (boolean) in the request body:
+```json
+{
+  "name": "My Site",
+  "url": "https://example.com",
+  "interval_minutes": 5,
+  "timeout_seconds": 10,
+  "degraded_threshold_ms": 1000,
+  "expected_keyword": "Welcome",
+  "is_public": true
+}
+```
+
+#### Updated PUT /api/me and POST /api/me/change-password
+Unchanged from Phase 5. GET /api/me now returns `status_slug` in the user object.
+
+---
+
+### Keyword check testing
+
+1. Add a website with `expected_keyword = "KEYWORD_THAT_DOES_NOT_EXIST"`
+2. Trigger a check (`POST /api/run-checks` with the cron secret)
+3. Verify the check result has `status = DOWN` and `error_type = keyword_missing`
+4. Verify an incident is opened (after 3 consecutive failures)
+
+---
+
+### Maintenance window testing
+
+1. Add a maintenance window that starts now and ends in 1 hour
+2. Trigger a check
+3. Verify the check result has `status = MAINTENANCE`
+4. Verify **no incident** was opened, **no alert** was sent
+5. Verify the uptime percentage excludes `MAINTENANCE` checks (they're neither good nor bad)
+
+---
+
+### Pause / resume testing
+
+1. Pause a website (`PATCH /api/websites/:id/pause` with `{ "paused": true }`)
+2. Run the scheduler; verify **no check is run** for the paused website
+3. The website is excluded from UP/DOWN/DEGRADED counts on the Overview page
+4. Resume (`paused: false`) and verify checks resume normally
+
+---
+
+### Dark mode testing
+
+1. Open the app in a browser → click the Sun/Moon button in the header
+2. Verify ALL pages switch to dark colours (sidebar, cards, tables, charts, public page)
+3. Reload — theme should persist (saved in `localStorage`)
+4. If no preference saved, the app respects `prefers-color-scheme: dark`
+
+---
+
+### Public status page testing
+
+1. In Settings, copy the status page URL (`/status/<slug>`)
+2. Open the URL in an incognito window (no cookies) — page should load without login
+3. Verify: no URL, email, or error details are shown
+4. Add a website with `is_public = true` — it should appear on the page
+5. The 30-day uptime bar has 30 coloured segments
+6. Navigate to `/status/invalid-slug` — should show a 404 message
+
+---
+
+### Frontend checklist
+
+| Feature | Where to test |
+|---|---|
+| Pause/resume button | Websites table row + Website Detail header |
+| Paused pill (grey) | Websites table, Website Detail stats |
+| Keyword badge | Website Detail action row (only when keyword is set) |
+| Export CSV (results) | Website Detail → "Export CSV" button |
+| Export CSV (incidents) | Incidents page → "Export CSV" button |
+| Maintenance windows list | Website Detail → Maintenance Windows section |
+| Add maintenance window | "Add Window" button → modal with start/end pickers |
+| Maintenance window active badge | "● Active now" shown when current time is inside window |
+| Incident notes | Open any incident panel → Notes section at the bottom |
+| Add note | Type in textarea → "Add Note" button |
+| Delete note | Trash icon next to each note |
+| Dark mode toggle | Sun/Moon icon in every page header |
+| Public status page | `/status/<slug>` — no login, no sidebar |
+| Status URL copy button | Settings → Public Status Page section |
+| is_public + expected_keyword fields | Add/Edit Website modal |
+
+---
+
+### Unit tests
+
+```bash
+cd backend
+node scripts/unit-test.js
+# Expected: Passed: 89 | Failed: 0
+```
+
+Section 10 (Phase 6 helpers) covers:
+- `isInMaintenanceWindow` — active window, past window, empty list
+- `bodyContainsKeyword` — found, not found, no keyword configured
+- `buildDailyBuckets` — 30 entries, no_data, DOWN day, maintenance-only day
+- `escapeCsvCell` — plain string, comma, formula injection, null
+- `generateSlug` — correct length, uniqueness
+- `computeUptimeExcludingMaintenance` — excludes MAINTENANCE, empty → null

@@ -1,17 +1,20 @@
 import { useState, useCallback } from 'react';
 import { useParams, Link, useOutletContext } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
-import { Header }            from '../components/layout/Header';
-import { ResponseTimeChart } from '../components/charts/ResponseTimeChart';
-import { StatusPill }        from '../components/ui/StatusPill';
-import { IncidentPanel }     from '../components/incidents/IncidentPanel';
-import { Skeleton }          from '../components/ui/Skeleton';
-import { ErrorState }        from '../components/ui/ErrorState';
-import { useFetch }          from '../hooks/useFetch';
-import { usePoll }           from '../hooks/usePoll';
-import { websitesApi }       from '../services/websitesApi';
-import { incidentsApi }      from '../services/incidentsApi';
-import { dashboardApi }      from '../services/dashboardApi';
+import { ChevronRight, PauseCircle, PlayCircle, Plus, Trash2, Download, Key } from 'lucide-react';
+import { Header }                from '../components/layout/Header';
+import { ResponseTimeChart }     from '../components/charts/ResponseTimeChart';
+import { StatusPill }            from '../components/ui/StatusPill';
+import { IncidentPanel }         from '../components/incidents/IncidentPanel';
+import { Skeleton }              from '../components/ui/Skeleton';
+import { ErrorState }            from '../components/ui/ErrorState';
+import { ConfirmDialog }         from '../components/ui/ConfirmDialog';
+import { MaintenanceWindowForm } from '../components/websites/MaintenanceWindowForm';
+import { useFetch }              from '../hooks/useFetch';
+import { usePoll }               from '../hooks/usePoll';
+import { websitesApi, downloadCsv } from '../services/websitesApi';
+import { incidentsApi }          from '../services/incidentsApi';
+import { dashboardApi }          from '../services/dashboardApi';
+import { useToast }              from '../components/ui/ToastContext';
 import {
   formatMs, formatRelativeTime, formatLocalTime, formatDuration,
 } from '../utils/formatters';
@@ -29,12 +32,115 @@ function DetailStat({ label, children, loading }) {
   );
 }
 
+function MWSection({ siteId, toast }) {
+  const [showForm, setShowForm] = useState(false);
+  const [delTarget, setDelTarget] = useState(null);
+  const [saving,  setSaving]  = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const { data, loading, refetch } = useFetch(
+    useCallback(() => websitesApi.listMaintenance(siteId), [siteId]),
+    [siteId]
+  );
+  const windows = data?.windows || [];
+  const now = Date.now();
+
+  async function handleAdd(body) {
+    setSaving(true);
+    try {
+      await websitesApi.createMaintenance(siteId, body);
+      toast.success('Maintenance window added');
+      setShowForm(false);
+      await refetch();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to add window');
+    } finally { setSaving(false); }
+  }
+
+  async function handleDelete() {
+    setDeleting(true);
+    try {
+      await websitesApi.deleteMaintenance(siteId, delTarget.id);
+      toast.success('Maintenance window deleted');
+      setDelTarget(null);
+      await refetch();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to delete window');
+    } finally { setDeleting(false); }
+  }
+
+  return (
+    <div className="card card-pad" style={{ marginBottom: 'var(--space-5)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-4)' }}>
+        <span className="card-title">Maintenance Windows</span>
+        <button className="btn btn-secondary btn-sm" onClick={() => setShowForm(true)}>
+          <Plus size={14} /> Add Window
+        </button>
+      </div>
+
+      {loading ? (
+        <Skeleton style={{ height: 48 }} />
+      ) : windows.length === 0 ? (
+        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
+          No maintenance windows scheduled.
+        </p>
+      ) : (
+        <div className="mw-list">
+          {windows.map((w) => {
+            const isActive = new Date(w.starts_at) <= now && new Date(w.ends_at) >= now;
+            return (
+              <div key={w.id} className="mw-row">
+                <div className="mw-row-info">
+                  <span className="mw-label">
+                    {formatLocalTime(w.starts_at)} → {formatLocalTime(w.ends_at)}
+                  </span>
+                  {isActive && (
+                    <span className="mw-active-badge">● Active now</span>
+                  )}
+                </div>
+                <button
+                  className="action-btn danger"
+                  title="Delete window"
+                  onClick={() => setDelTarget(w)}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {showForm && (
+        <MaintenanceWindowForm
+          onSave={handleAdd}
+          onClose={() => setShowForm(false)}
+          loading={saving}
+        />
+      )}
+
+      {delTarget && (
+        <ConfirmDialog
+          title="Delete Maintenance Window"
+          message={`Delete the window from ${formatLocalTime(delTarget.starts_at)} to ${formatLocalTime(delTarget.ends_at)}?`}
+          onConfirm={handleDelete}
+          onClose={() => setDelTarget(null)}
+          loading={deleting}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function WebsiteDetail() {
   const { id } = useParams();
   const { onMenuClick } = useOutletContext();
+  const toast = useToast();
   const [range, setRange] = useState('24h');
   const [openIncidentId, setOpenIncidentId] = useState(null);
   const [page, setPage] = useState(1);
+  const [pausing, setPausing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const PER_PAGE = 20;
 
   const siteFetch = useFetch(
@@ -58,13 +164,36 @@ export default function WebsiteDetail() {
     [range]
   );
 
-  const site    = siteFetch.data;
-  const results = resultsFetch.data || [];
+  const site     = siteFetch.data;
+  const results  = resultsFetch.data || [];
   const incidents = incidentsFetch.data?.incidents || [];
 
-  // paginate results
   const pageResults = results.slice((page - 1) * PER_PAGE, page * PER_PAGE);
   const totalPages  = Math.ceil(results.length / PER_PAGE);
+
+  const isPaused = !!site?.is_paused;
+  const displayStatus = isPaused ? 'PAUSED' : site?.status;
+
+  async function handleTogglePause() {
+    if (!site) return;
+    setPausing(true);
+    try {
+      await websitesApi.pause(id, !isPaused);
+      toast.success(isPaused ? `${site.name} resumed` : `${site.name} paused`);
+      await siteFetch.refetch();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to update pause state');
+    } finally { setPausing(false); }
+  }
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      await downloadCsv('/api/export/results.csv', { website_id: id, range }, `results-${id}-${range}.csv`);
+    } catch {
+      toast.error('Export failed');
+    } finally { setExporting(false); }
+  }
 
   return (
     <>
@@ -86,16 +215,52 @@ export default function WebsiteDetail() {
 
         {siteFetch.error && <ErrorState message={siteFetch.error} onRetry={siteFetch.refetch} />}
 
+        {/* Action row: pause + export */}
+        {site && (
+          <div className="detail-action-row">
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={handleTogglePause}
+              disabled={pausing}
+              style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}
+            >
+              {isPaused
+                ? <><PlayCircle size={14} /> Resume monitoring</>
+                : <><PauseCircle size={14} /> Pause monitoring</>
+              }
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={handleExport}
+              disabled={exporting}
+              style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}
+            >
+              <Download size={14} /> {exporting ? 'Exporting…' : 'Export CSV'}
+            </button>
+            {site.expected_keyword && (
+              <span style={{
+                display: 'flex', alignItems: 'center', gap: 4,
+                fontSize: 'var(--text-xs)', color: 'var(--blue)',
+                background: 'var(--blue-tint)', border: '1px solid rgba(37,99,235,.2)',
+                borderRadius: 'var(--radius-pill)', padding: '4px 10px',
+              }}>
+                <Key size={11} />
+                Keyword: <code style={{ fontFamily: 'var(--font-mono)' }}>{site.expected_keyword}</code>
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Key stats */}
         <div className="detail-stats">
           <DetailStat label="Status" loading={siteFetch.loading}>
-            {site && <StatusPill status={site.status} />}
+            {site && <StatusPill status={displayStatus} />}
           </DetailStat>
           <DetailStat label="HTTP Code" loading={siteFetch.loading}>
-            {site?.last_http_code ?? '—'}
+            {isPaused ? '—' : (site?.last_http_code ?? '—')}
           </DetailStat>
           <DetailStat label="Last Response" loading={siteFetch.loading}>
-            {formatMs(site?.last_response_ms)}
+            {isPaused ? '—' : formatMs(site?.last_response_ms)}
           </DetailStat>
           <DetailStat label="Last Checked" loading={siteFetch.loading}>
             <span style={{ fontSize: 14, fontFamily: 'var(--font-ui)' }}>
@@ -117,6 +282,9 @@ export default function WebsiteDetail() {
             onRetry={chartFetch.refetch}
           />
         </div>
+
+        {/* Maintenance windows */}
+        {site && <MWSection siteId={id} toast={toast} />}
 
         {/* Recent incidents */}
         {incidents.length > 0 && (
@@ -216,9 +384,7 @@ export default function WebsiteDetail() {
 
               {totalPages > 1 && (
                 <div className="pagination">
-                  <span className="pagination-info">
-                    Page {page} of {totalPages}
-                  </span>
+                  <span className="pagination-info">Page {page} of {totalPages}</span>
                   <div className="pagination-controls">
                     <button
                       className="btn btn-secondary btn-sm"

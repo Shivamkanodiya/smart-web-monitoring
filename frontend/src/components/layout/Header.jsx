@@ -1,11 +1,13 @@
-import { Menu } from 'lucide-react';
+import { Menu, Sun, Moon } from 'lucide-react';
+import { useDarkMode } from '../../hooks/useDarkMode';
 
 /**
- * Header  –  Sticky page header with title, subtitle, optional range selector
- *            and optional action slot.
+ * Header  –  Sticky page header with title, subtitle, optional range selector,
+ *            dark-mode toggle and optional action slot.
  */
 export function Header({ title, subtitle, rangeValue, onRangeChange, actions, onMenuClick }) {
   const RANGES = ['24h', '7d', '30d'];
+  const { isDark, toggle } = useDarkMode();
 
   return (
     <header className="page-header">
@@ -38,6 +40,14 @@ export function Header({ title, subtitle, rangeValue, onRangeChange, actions, on
           </div>
         )}
         {actions}
+        <button
+          className="dark-toggle"
+          onClick={toggle}
+          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={isDark ? 'Light mode' : 'Dark mode'}
+        >
+          {isDark ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
       </div>
     </header>
   );

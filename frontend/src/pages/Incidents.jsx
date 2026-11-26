@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useSearchParams, useOutletContext } from 'react-router-dom';
+import { Download, CheckCircle } from 'lucide-react';
 import { Header }         from '../components/layout/Header';
 import { StatusPill }     from '../components/ui/StatusPill';
 import { IncidentPanel }  from '../components/incidents/IncidentPanel';
@@ -9,9 +10,9 @@ import { ErrorState }     from '../components/ui/ErrorState';
 import { useFetch }       from '../hooks/useFetch';
 import { usePoll }        from '../hooks/usePoll';
 import { incidentsApi }   from '../services/incidentsApi';
-import { websitesApi }    from '../services/websitesApi';
+import { websitesApi, downloadCsv } from '../services/websitesApi';
+import { useToast }       from '../components/ui/ToastContext';
 import { formatLocalTime, formatDuration } from '../utils/formatters';
-import { CheckCircle }    from 'lucide-react';
 
 const TABS = [
   { key: '',           label: 'All' },
@@ -30,8 +31,10 @@ function IncidentBadge({ status }) {
 
 export default function Incidents() {
   const { onMenuClick } = useOutletContext();
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [panelId, setPanelId] = useState(null);
+  const [exporting, setExporting] = useState(false);
 
   const status    = searchParams.get('status') || '';
   const websiteId = searchParams.get('website_id') || '';
@@ -77,12 +80,34 @@ export default function Incidents() {
   const incidents  = data?.incidents   || [];
   const pagination = data?.pagination  || {};
 
+  async function handleExport() {
+    setExporting(true);
+    try {
+      const params = {};
+      if (status)    params.status     = status;
+      if (websiteId) params.website_id = websiteId;
+      await downloadCsv('/api/export/incidents.csv', params, 'incidents.csv');
+    } catch {
+      toast.error('Export failed');
+    } finally { setExporting(false); }
+  }
+
   return (
     <>
       <Header
         title="Incidents"
         subtitle="Outages and their resolution timeline"
         onMenuClick={onMenuClick}
+        actions={
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={handleExport}
+            disabled={exporting}
+            style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}
+          >
+            <Download size={14} /> {exporting ? 'Exporting…' : 'Export CSV'}
+          </button>
+        }
       />
 
       <div className="app-content">

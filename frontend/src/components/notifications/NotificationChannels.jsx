@@ -1,13 +1,13 @@
 import { useCallback, useState } from 'react';
 import { Plus, Pencil, Trash2, Send, Bell } from 'lucide-react';
-import { Skeleton }         from '../components/ui/Skeleton';
-import { EmptyState }       from '../components/ui/EmptyState';
-import { ErrorState }       from '../components/ui/ErrorState';
-import { ConfirmDialog }    from '../components/ui/ConfirmDialog';
-import { Modal }            from '../components/ui/Modal';
-import { useToast }         from '../components/ui/ToastContext';
-import { useFetch }         from '../hooks/useFetch';
-import { notificationChannelsApi } from '../services/notificationChannelsApi';
+import { Skeleton }         from '../ui/Skeleton';
+import { EmptyState }       from '../ui/EmptyState';
+import { ErrorState }       from '../ui/ErrorState';
+import { ConfirmDialog }    from '../ui/ConfirmDialog';
+import { Modal }            from '../ui/Modal';
+import { useToast }         from '../ui/ToastContext';
+import { useFetch }         from '../../hooks/useFetch';
+import { notificationChannelsApi } from '../../services/notificationChannelsApi';
 
 const TYPE_LABELS = { email: 'Email', telegram: 'Telegram', discord: 'Discord' };
 const TYPES = ['email', 'telegram', 'discord'];
@@ -54,7 +54,7 @@ function ChannelModal({ initial, onSave, onClose, loading, serverError }) {
         1. Message <strong>@BotFather</strong> → create a bot → note the token (goes in <code>TELEGRAM_BOT_TOKEN</code>).
         <br />
         2. Send any message to your bot, then visit<br />
-        <code>https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code> — look for <code>"chat":{"id": ...}</code>.
+        <code>https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code> &#8212; look for <code>&quot;chat&quot;:&#123;&quot;id&quot;: ...&#125;</code>.
       </>
     ),
     discord: (

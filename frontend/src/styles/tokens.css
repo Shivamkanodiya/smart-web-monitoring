@@ -83,3 +83,46 @@
   --content-max-width: 1400px;
   --header-height:     64px;
 }
+
+/* ============================================================
+   Dark mode overrides  –  swap every colour token.
+   Applied by useDarkMode.js via data-theme="dark" on <html>.
+   ============================================================ */
+[data-theme="dark"] {
+  /* App shell */
+  --app-bg:       #0D1117;
+  --card-bg:      #161B22;
+  --border:       #30363D;
+  --text-primary: #E6EDF3;
+  --text-muted:   #8B949E;
+  --text-on-dark: #FFFFFF;
+
+  /* Sidebar — keep navy but slightly lighter in dark mode */
+  --sidebar-bg:         #0B1120;
+  --sidebar-hover:      #161E36;
+  --sidebar-active-bg:  rgba(37, 99, 235, 0.18);
+  --sidebar-text:       #8B9AB8;
+  --sidebar-active-text:#FFFFFF;
+
+  /* Brand / interactive */
+  --blue:       #3B82F6;
+  --blue-hover: #2563EB;
+  --blue-tint:  rgba(59, 130, 246, 0.15);
+
+  /* Status */
+  --green:       #22C55E;
+  --green-tint:  rgba(34, 197, 94,  0.15);
+  --red:         #F87171;
+  --red-tint:    rgba(248, 113, 113, 0.15);
+  --amber:       #FBBF24;
+  --amber-tint:  rgba(251, 191, 36,  0.15);
+  --purple:      #A78BFA;
+  --purple-tint: rgba(167, 139, 250, 0.15);
+  --gray:        #6B7280;
+  --gray-tint:   rgba(107, 114, 128, 0.15);
+
+  /* Shadows — more visible on dark bg */
+  --shadow-card:  0 1px 2px rgba(0,0,0,.2), 0 8px 24px rgba(0,0,0,.3);
+  --shadow-hover: 0 2px 4px rgba(0,0,0,.3), 0 12px 32px rgba(0,0,0,.4);
+  --shadow-modal: 0 24px 64px rgba(0,0,0,.6);
+}

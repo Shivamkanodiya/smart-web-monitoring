@@ -1,6 +1,7 @@
 'use strict';
 const bcrypt = require('bcrypt');
 const { query } = require('../config/db');
+const { generateSlug } = require('../utils/phase6-helpers');
 
 const SALT_ROUNDS = 12;
 
@@ -10,13 +11,14 @@ const SALT_ROUNDS = 12;
  */
 async function createUser({ name, email, password }) {
   const hash = await bcrypt.hash(password, SALT_ROUNDS);
+  const slug = generateSlug(20);
 
   try {
     const result = await query(
-      `INSERT INTO users (name, email, password_hash)
-       VALUES ($1, $2, $3)
-       RETURNING id, name, email, created_at`,
-      [name.trim(), email.toLowerCase().trim(), hash]
+      `INSERT INTO users (name, email, password_hash, status_slug)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, name, email, status_slug, created_at`,
+      [name.trim(), email.toLowerCase().trim(), hash, slug]
     );
     return result.rows[0];
   } catch (err) {
@@ -68,7 +70,7 @@ async function verifyCredentials({ email, password }) {
  */
 async function getUserById(id) {
   const result = await query(
-    `SELECT id, name, email, created_at FROM users WHERE id = $1`,
+    `SELECT id, name, email, status_slug, created_at FROM users WHERE id = $1`,
     [id]
   );
   return result.rows[0] || null;

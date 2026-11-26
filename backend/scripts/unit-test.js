@@ -418,6 +418,103 @@ async function runMockDeliveryTests() {
 
 // ── Summary ───────────────────────────────────────────────────────────────────
 
+// ── 10. Phase 6 pure helpers ──────────────────────────────────────────────────
+console.log('\n── 10. Phase 6 pure helpers ─────────────────────────────────────────────');
+const {
+  isInMaintenanceWindow,
+  bodyContainsKeyword,
+  buildDailyBuckets,
+  escapeCsvCell,
+  buildCsv,
+  generateSlug,
+  computeUptimeExcludingMaintenance,
+} = require('../src/utils/phase6-helpers');
+
+// isInMaintenanceWindow
+test('isInMaintenanceWindow: now inside window → true', () => {
+  const past   = new Date(Date.now() - 3_600_000).toISOString();
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  assert(isInMaintenanceWindow([{ starts_at: past, ends_at: future }]), 'should be in window');
+});
+test('isInMaintenanceWindow: now after window → false', () => {
+  const a = new Date(Date.now() - 7_200_000).toISOString();
+  const b = new Date(Date.now() - 3_600_000).toISOString();
+  assert(!isInMaintenanceWindow([{ starts_at: a, ends_at: b }]), 'should not be in window');
+});
+test('isInMaintenanceWindow: empty windows → false', () => {
+  assert(!isInMaintenanceWindow([]), 'no windows → false');
+});
+
+// bodyContainsKeyword
+test('bodyContainsKeyword: found → true', () => {
+  assert(bodyContainsKeyword('Hello World', 'World'), 'should find keyword');
+});
+test('bodyContainsKeyword: not found → false', () => {
+  assert(!bodyContainsKeyword('Hello World', 'world'), 'case-sensitive: should not find');
+});
+test('bodyContainsKeyword: no keyword configured → true', () => {
+  assert(bodyContainsKeyword('anything', ''), 'no keyword → always true');
+});
+
+// buildDailyBuckets
+test('buildDailyBuckets: returns 30 entries', () => {
+  const buckets = buildDailyBuckets([]);
+  assertEqual(buckets.length, 30, 'should have 30 buckets');
+});
+test('buildDailyBuckets: no data → no_data', () => {
+  const buckets = buildDailyBuckets([]);
+  assert(buckets.every((b) => b.status === 'no_data'), 'all no_data with empty checks');
+});
+test('buildDailyBuckets: DOWN check on today → down', () => {
+  const today = new Date().toISOString();
+  const buckets = buildDailyBuckets([{ checked_at: today, status: 'DOWN' }]);
+  assertEqual(buckets[buckets.length - 1].status, 'down', 'today should be down');
+});
+test('buildDailyBuckets: maintenance-only → maintenance', () => {
+  const today = new Date().toISOString();
+  const buckets = buildDailyBuckets([{ checked_at: today, status: 'MAINTENANCE' }]);
+  assertEqual(buckets[buckets.length - 1].status, 'maintenance', 'today should be maintenance');
+});
+
+// escapeCsvCell
+test('escapeCsvCell: plain string unchanged', () => {
+  assertEqual(escapeCsvCell('hello'), 'hello');
+});
+test('escapeCsvCell: comma → quoted', () => {
+  assertEqual(escapeCsvCell('a,b'), '"a,b"');
+});
+test('escapeCsvCell: formula injection guard', () => {
+  const result = escapeCsvCell('=SUM(A1:A5)');
+  assert(result.startsWith("'"), 'should prefix with single quote');
+});
+test('escapeCsvCell: null → empty string', () => {
+  assertEqual(escapeCsvCell(null), '');
+});
+
+// generateSlug
+test('generateSlug: returns correct length', () => {
+  const slug = generateSlug(20);
+  assertEqual(slug.length, 20, 'slug should be 20 chars');
+});
+test('generateSlug: two calls differ', () => {
+  assert(generateSlug(20) !== generateSlug(20), 'slugs should be unique');
+});
+
+// computeUptimeExcludingMaintenance
+test('computeUptimeExcludingMaintenance: excludes MAINTENANCE rows', () => {
+  const rows = [
+    { status: 'UP' }, { status: 'UP' },
+    { status: 'MAINTENANCE' }, { status: 'MAINTENANCE' },
+  ];
+  const result = computeUptimeExcludingMaintenance(rows, 5);
+  assertEqual(result.total, 2, 'should count only UP rows');
+  assertEqual(result.uptimePercent, 100, 'should be 100%');
+});
+test('computeUptimeExcludingMaintenance: empty → null uptime', () => {
+  const result = computeUptimeExcludingMaintenance([], 5);
+  assertEqual(result.uptimePercent, null, 'null when no rows');
+});
+
 runAsyncSsrfTests().then(() => runMockDeliveryTests()).then(() => {
   console.log(`\n${'─'.repeat(60)}`);
   console.log(`Passed: ${passed}  |  Failed: ${failed}`);

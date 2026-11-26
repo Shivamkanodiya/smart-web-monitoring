@@ -65,8 +65,19 @@ export default function Websites() {
     }
   }
 
-  function openAdd() { setEditTarget(null); setServerErr(''); setShowForm(true); }
-  function openEdit(w) { setEditTarget(w); setServerErr(''); setShowForm(true); }
+  async function handleTogglePause(w) {
+    const newPaused = !w.is_paused;
+    try {
+      await websitesApi.pause(w.id, newPaused);
+      toast.success(newPaused ? `${w.name} paused` : `${w.name} resumed`);
+      await refetch();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not update pause state');
+    }
+  }
+
+  function openAdd()  { setEditTarget(null); setServerErr(''); setShowForm(true); }
+  function openEdit(w){ setEditTarget(w); setServerErr(''); setShowForm(true); }
 
   return (
     <>
@@ -91,6 +102,7 @@ export default function Websites() {
             loading={loading}
             onEdit={openEdit}
             onDelete={setDeleteTarget}
+            onTogglePause={handleTogglePause}
           />
         </div>
       </div>

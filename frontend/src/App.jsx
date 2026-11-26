@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useEffect } from 'react';
 import { AuthProvider }     from './contexts/AuthContext';
 import { ToastProvider }    from './components/ui/ToastContext';
 import { ProtectedRoute }   from './components/layout/ProtectedRoute';
@@ -12,14 +13,36 @@ import Incidents            from './pages/Incidents';
 import Performance          from './pages/Performance';
 import NotificationsPage    from './pages/NotificationsPage';
 import Settings             from './pages/Settings';
+import PublicStatusPage     from './pages/PublicStatusPage';
+
+/** Apply saved theme on first paint — before React hydration flash */
+function ThemeBootstrap() {
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('theme');
+      if (saved === 'dark' || saved === 'light') {
+        document.documentElement.setAttribute('data-theme', saved);
+        return;
+      }
+    } catch { /* ignore */ }
+    if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  }, []);
+  return null;
+}
 
 export default function App() {
   return (
     <AuthProvider>
       <ToastProvider>
         <BrowserRouter>
+          <ThemeBootstrap />
           <Routes>
-            {/* Public routes */}
+            {/* Fully public — no auth, no shell */}
+            <Route path="/status/:slug" element={<PublicStatusPage />} />
+
+            {/* Auth pages */}
             <Route path="/login"  element={<Login />} />
             <Route path="/signup" element={<Signup />} />
 
