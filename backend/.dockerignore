@@ -1,0 +1,11 @@
+# ── Backend ───────────────────────────────────────────────────────────────────
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+logs/
+*.log
+npm-debug.log*
+coverage/
+.nyc_output/

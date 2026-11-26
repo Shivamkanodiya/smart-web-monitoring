@@ -1,0 +1,62 @@
+name: Run checks (backup scheduler)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# This workflow is an OPTIONAL BACKUP to cron-job.org.
+#
+# PRIMARY scheduler: cron-job.org (free, external, always runs regardless of
+#   GitHub activity). Set up a job that calls:
+#     POST <BACKEND_URL>/api/internal/run-checks
+#   with header:  x-cron-secret: <CRON_SECRET>
+#   every 5 minutes.
+#
+# WARNINGS about this workflow:
+#   - GitHub PAUSES scheduled workflows on PUBLIC repositories after 60 days
+#     with no repository activity.
+#   - On a PRIVATE repository a 5-minute schedule consumes ~21 600 minutes/month.
+#     GitHub Free plan provides 2 000 minutes/month — far below that limit.
+#     Use cron-job.org as the primary and keep this workflow disabled unless you
+#     have a paid GitHub plan or use a public repository and remember to push
+#     at least once every 60 days.
+#
+# HOW TO ENABLE:
+#   1. Add repository secrets:
+#        BACKEND_URL  →  https://your-backend.onrender.com
+#        CRON_SECRET  →  (the same value as your backend CRON_SECRET env var)
+#   2. Uncomment the `schedule:` block below.
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  workflow_dispatch:   # always allow manual trigger
+  # schedule:
+  #   - cron: '*/5 * * * *'   # every 5 minutes (see warnings above)
+
+jobs:
+  trigger-checks:
+    name: Trigger monitoring checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required secrets
+        shell: bash
+        run: |
+          if [ -z "${{ secrets.BACKEND_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "BACKEND_URL or CRON_SECRET secret is not set."
+            echo "Add them in GitHub → Settings → Secrets and variables → Actions."
+            echo "Skipping — this workflow needs those secrets to call the backend."
+            exit 0
+          fi
+          echo "Secrets found — calling backend…"
+
+      - name: Call run-checks endpoint
+        if: ${{ secrets.BACKEND_URL != '' && secrets.CRON_SECRET != '' }}
+        shell: bash
+        run: |
+          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            -X POST "${{ secrets.BACKEND_URL }}/api/internal/run-checks" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}" \
+            --max-time 30)
+          echo "Response status: $HTTP_STATUS"
+          if [ "$HTTP_STATUS" != "202" ]; then
+            echo "Unexpected status $HTTP_STATUS (expected 202)"
+            exit 1
+          fi
+          echo "Checks triggered successfully."

@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: web-monitor-backend
+    runtime: node
+    region: oregon    # free tier region
+    rootDir: backend
+    buildCommand: npm install
+    # Runs migrations (idempotent) then starts the server.
+    # This single command works on Render's free plan which has no separate
+    # pre-deploy/release phase for web services.
+    startCommand: node scripts/migrate.js && node src/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Set all remaining variables in the Render dashboard (not here):
+      #   DATABASE_URL, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET,
+      #   FRONTEND_URL, CRON_SECRET, ENCRYPTION_KEY,
+      #   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM,
+      #   TELEGRAM_BOT_TOKEN, ALLOW_PRIVATE_URLS, MAX_WEBSITES_PER_USER
