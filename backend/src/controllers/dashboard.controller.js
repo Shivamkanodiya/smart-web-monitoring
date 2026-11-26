@@ -31,4 +31,13 @@ async function performance(req, res, next) {
   } catch (err) { next(err); }
 }
 
-module.exports = { summary, responseTime, performance };
+/** GET /api/dashboard/ssl-expiring */
+async function sslExpiring(req, res, next) {
+  try {
+    const { getSslExpiringSoon } = require('../services/ssl.service');
+    const sites = await getSslExpiringSoon(req.userId);
+    return res.json({ sites });
+  } catch (err) { next(err); }
+}
+
+module.exports = { summary, responseTime, performance, sslExpiring };

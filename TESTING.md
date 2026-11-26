@@ -904,3 +904,129 @@ Section 10 (Phase 6 helpers) covers:
 - `escapeCsvCell` — plain string, comma, formula injection, null
 - `generateSlug` — correct length, uniqueness
 - `computeUptimeExcludingMaintenance` — excludes MAINTENANCE, empty → null
+
+
+---
+
+## Phase 7 — Advanced Free Features
+
+### Schema migration
+```bash
+npm run migrate   # applies 011_phase7_schema.sql
+```
+
+Adds to `websites`: `type`, `method`, `headers_encrypted`, `body`, `expected_status`, `port`, `heartbeat_token`, `heartbeat_grace_minutes`, `last_heartbeat_at`.
+Adds to `check_results`: `dns_ms`, `connect_ms`, `tls_ms`, `ttfb_ms`.
+Creates `ssl_checks` and `api_keys` tables.
+
+### Environment variables
+```
+ENCRYPTION_KEY=<64 hex chars>   # required for API monitors with headers
+# Generate: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+### Unit tests
+```bash
+node scripts/unit-test.js   # expect 124 pass, 0 fail
+```
+
+### 1. API monitoring
+```bash
+# Create API monitor
+curl -X POST http://localhost:3000/api/websites \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"My API","type":"api","url":"https://httpbin.org/get","method":"GET","expected_status":200}'
+
+# With headers (encrypted at rest)
+  -d '{"name":"Auth API","type":"api","url":"https://api.example.com","headers":{"Authorization":"Bearer token"}}'
+# Response shows headers with values as "hidden"
+```
+
+### 2. Response time breakdown
+After a check runs, `GET /api/websites/:id` returns `last_dns_ms`, `last_connect_ms`, `last_tls_ms`, `last_ttfb_ms`.
+The Website Detail page shows a stacked timing bar under the response time chart.
+Check history table shows all four timing columns.
+
+### 3. SSL expiry monitoring
+SSL checks run hourly. To trigger immediately:
+```bash
+# Manually test ssl.service (needs HTTPS website in DB)
+node -e "require('./src/services/ssl.service').runSslChecks()"
+```
+- Days-left pill appears on Website Detail and Website Table.
+- Overview shows "SSL Expiring Soon" panel for sites ≤30 days.
+- Alert sent at 30, 14, 7 days (each threshold once per certificate).
+
+### 4. TCP port monitoring
+```bash
+# Create TCP monitor
+curl -X POST http://localhost:3000/api/websites \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"DB Port","type":"tcp","host":"db.example.com","port":5432}'
+
+# Test with closed port - should create DOWN check
+  -d '{"name":"Closed","type":"tcp","host":"example.com","port":9999}'
+```
+- SSRF protection: private IPs and localhost are blocked (unless `ALLOW_PRIVATE_URLS=true`).
+- Website Detail hides HTTP column; shows port number stat.
+
+### 5. Heartbeat monitoring
+```bash
+# Create heartbeat monitor
+curl -X POST http://localhost:3000/api/websites \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"My Cron","type":"heartbeat","heartbeat_grace_minutes":5}'
+# Response includes heartbeat_token
+
+# Ping the heartbeat (GET or POST, no auth needed)
+curl http://localhost:3000/api/heartbeat/<token>   # → 200 OK
+# Unknown token → 404 (no extra details)
+
+# Rate limit: 60 pings/minute per IP
+```
+- Settings page → Website Detail shows the full ping URL with copy button.
+- Scheduler marks DOWN after `interval_minutes + grace_minutes` with no ping.
+
+### 6. Uptime badges
+```bash
+# Public website badge (no auth)
+curl http://localhost:3000/api/public/badge/<websiteId>.svg
+# Private or unknown → 404
+
+# Badge markdown shown on Website Detail for public monitors
+```
+
+### 7. API keys
+```bash
+# List keys
+curl http://localhost:3000/api/api-keys -H "Authorization: Bearer <token>"
+
+# Create key (returns raw key once)
+curl -X POST http://localhost:3000/api/api-keys \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"label":"CI pipeline"}'
+# response: { key: "wm_...", record: {...} }
+
+# Use key for read-only access
+curl http://localhost:3000/api/websites -H "x-api-key: wm_..."
+# POST/PUT/DELETE returns 403 when using API key
+
+# Revoke key
+curl -X DELETE http://localhost:3000/api/api-keys/<id> -H "Authorization: Bearer <token>"
+```
+- Settings page → API Keys section: list, create (shows key once with copy), revoke with confirmation.
+
+### Frontend — WebsiteForm
+- Type selector (HTTP / API / TCP / Heartbeat) at top of form.
+- Cannot change type after creation (selector is disabled in edit mode).
+- TCP shows Host + Port fields; Heartbeat shows only Name + Grace period.
+- API type shows Method selector, Headers (JSON), Body, Expected Status.
+
+### Rate limits
+- Global API: 300 requests/minute per IP.
+- Heartbeat ping: 60/minute per IP.
+- Public status/badge: 60/minute per IP.

@@ -526,3 +526,172 @@ runAsyncSsrfTests().then(() => runMockDeliveryTests()).then(() => {
   }
 });
 
+
+// ── Section 11: Phase 7 pure helpers ─────────────────────────────────────────
+{
+  console.log('\n── 11. Phase 7 pure helpers ─────────────────────────────────────────────\n');
+  const {
+    encryptValue, decryptValue,
+    encryptHeaders, decryptHeaders, maskHeaders,
+    statusMatches,
+    computeTimingBreakdown,
+    getSslAlertThreshold,
+    isValidPort,
+    isHeartbeatOverdue,
+    badgeColor, generateBadgeSvg,
+    generateApiKey, hashApiKey, apiKeyPrefix,
+  } = require('../src/utils/phase7-helpers');
+
+  // Fake 32-byte key for encryption tests
+  const KEY = Buffer.alloc(32, 0xab);
+
+  // Encryption round-trip
+  test('encryptValue / decryptValue: round-trip', () => {
+    const plaintext = 'Bearer secret-token-123';
+    const cipher    = encryptValue(plaintext, KEY);
+    const recovered = decryptValue(cipher, KEY);
+    assertEqual(recovered, plaintext, 'decrypted should equal original');
+  });
+  test('encryptValue produces different output each call (random IV)', () => {
+    const a = encryptValue('same', KEY);
+    const b = encryptValue('same', KEY);
+    assertNotEqual(a, b, 'two encryptions of same value should differ');
+  });
+  test('encryptHeaders / decryptHeaders round-trip', () => {
+    const headers = { Authorization: 'Bearer tok', 'X-Custom': 'val' };
+    const blob    = encryptHeaders(headers, KEY);
+    const decoded = decryptHeaders(blob, KEY);
+    assertEqual(decoded.Authorization, 'Bearer tok', 'Authorization should round-trip');
+    assertEqual(decoded['X-Custom'],   'val',          'X-Custom should round-trip');
+  });
+  test('maskHeaders: values replaced with "hidden", names preserved', () => {
+    const blob   = encryptHeaders({ Authorization: 'secret', 'X-Key': 'value' }, KEY);
+    const masked = maskHeaders(blob);
+    assertEqual(masked.Authorization, 'hidden', 'Authorization should be hidden');
+    assertEqual(masked['X-Key'],      'hidden', 'X-Key should be hidden');
+  });
+  test('maskHeaders: null blob → empty object', () => {
+    const result = maskHeaders(null);
+    assertEqual(Object.keys(result).length, 0, 'should return empty object for null');
+  });
+
+  // statusMatches
+  test('statusMatches: null expected → any 2xx/3xx passes', () => {
+    assertEqual(statusMatches(200, null), true,  '200 should match null expected');
+    assertEqual(statusMatches(201, null), true,  '201 should match null expected');
+    assertEqual(statusMatches(400, null), false, '400 should not match null expected');
+  });
+  test('statusMatches: exact expected → only that code passes', () => {
+    assertEqual(statusMatches(201, 201), true,  '201 matches 201');
+    assertEqual(statusMatches(200, 201), false, '200 does not match 201');
+    assertEqual(statusMatches(500, 201), false, '500 does not match 201');
+  });
+
+  // computeTimingBreakdown
+  test('computeTimingBreakdown: computes all fields', () => {
+    const ts = {
+      start: 1000, dnsStart: 1001, dnsEnd: 1010,
+      connectStart: 1010, connectEnd: 1030,
+      tlsStart: 1030, tlsEnd: 1060,
+      firstByte: 1100, end: 1200,
+    };
+    const r = computeTimingBreakdown(ts);
+    assertEqual(r.dns_ms,     9,   'dns_ms should be 9');
+    assertEqual(r.connect_ms, 20,  'connect_ms should be 20');
+    assertEqual(r.tls_ms,     30,  'tls_ms should be 30');
+    assertEqual(r.total_ms,   200, 'total_ms should be 200');
+  });
+  test('computeTimingBreakdown: missing events → null', () => {
+    const r = computeTimingBreakdown({ start: 0, end: 500 });
+    assertEqual(r.dns_ms, null, 'dns_ms should be null when dnsStart missing');
+  });
+
+  // getSslAlertThreshold
+  test('getSslAlertThreshold: 25 days → threshold 30, never alerted', () => {
+    assertEqual(getSslAlertThreshold(25, null), 30, 'should return 30d threshold');
+  });
+  test('getSslAlertThreshold: 10 days → threshold 14', () => {
+    assertEqual(getSslAlertThreshold(10, null), 14, 'should return 14d threshold');
+  });
+  test('getSslAlertThreshold: 5 days → threshold 7', () => {
+    assertEqual(getSslAlertThreshold(5, null), 7, 'should return 7d threshold');
+  });
+  test('getSslAlertThreshold: already alerted at 7 → null (no re-alert)', () => {
+    assertEqual(getSslAlertThreshold(5, 7), null, 'should not re-alert at same threshold');
+  });
+  test('getSslAlertThreshold: renewal (> 30 days) → null', () => {
+    assertEqual(getSslAlertThreshold(60, 7), null, 'renewed cert → null');
+  });
+  test('getSslAlertThreshold: alerted at 30, now at 10 → alert at 14', () => {
+    assertEqual(getSslAlertThreshold(10, 30), 14, 'should alert at lower threshold');
+  });
+
+  // isValidPort
+  test('isValidPort: 80 → valid', () => assertEqual(isValidPort(80), true, '80 is valid'));
+  test('isValidPort: 65535 → valid', () => assertEqual(isValidPort(65535), true, '65535 is valid'));
+  test('isValidPort: 0 → invalid', () => assertEqual(isValidPort(0), false, '0 is invalid'));
+  test('isValidPort: 65536 → invalid', () => assertEqual(isValidPort(65536), false, '65536 is invalid'));
+  test('isValidPort: float → invalid', () => assertEqual(isValidPort(80.5), false, 'float is invalid'));
+
+  // isHeartbeatOverdue
+  test('isHeartbeatOverdue: within window → not overdue', () => {
+    const now     = new Date('2026-01-01T12:00:00Z');
+    const lastPing = new Date('2026-01-01T11:50:00Z'); // 10 min ago
+    const result  = isHeartbeatOverdue(lastPing, 10, 2, now); // interval 10m, grace 2m → 12m window
+    assertEqual(result, false, 'should not be overdue (within 12-min window)');
+  });
+  test('isHeartbeatOverdue: past deadline → overdue', () => {
+    const now     = new Date('2026-01-01T12:15:00Z');
+    const lastPing = new Date('2026-01-01T11:50:00Z'); // 25 min ago
+    const result  = isHeartbeatOverdue(lastPing, 10, 2, now); // 12-min window
+    assertEqual(result, true, 'should be overdue');
+  });
+  test('isHeartbeatOverdue: null lastHeartbeat → not overdue (wait for first)', () => {
+    const result = isHeartbeatOverdue(null, 5, 2, new Date());
+    assertEqual(result, false, 'null lastHeartbeat should not be overdue');
+  });
+
+  // Badge SVG
+  test('badgeColor: 100% → green', () => assertEqual(badgeColor(100), '#16A34A', 'should be green'));
+  test('badgeColor: 97% → green', () => assertEqual(badgeColor(97), '#16A34A', 'should be green'));
+  test('badgeColor: 95% → yellow', () => assertEqual(badgeColor(95), '#F59E0B', 'should be yellow'));
+  test('badgeColor: 90% → red', () => assertEqual(badgeColor(90), '#DC2626', 'should be red'));
+  test('badgeColor: null → grey', () => assertEqual(badgeColor(null), '#64748B', 'should be grey'));
+  test('generateBadgeSvg: contains uptime and name', () => {
+    const svg = generateBadgeSvg('My Site', 99.9);
+    assertEqual(svg.includes('99.9%'), true,     'svg should contain uptime');
+    assertEqual(svg.includes('My Site'), true,   'svg should contain name');
+    assertEqual(svg.startsWith('<svg'), true,    'svg should start with <svg');
+  });
+
+  // API key helpers
+  test('generateApiKey: starts with wm_', () => {
+    const key = generateApiKey();
+    assertEqual(key.startsWith('wm_'), true, 'key should start with wm_');
+  });
+  test('generateApiKey: length correct', () => {
+    const key = generateApiKey();
+    // 'wm_' + 48 hex chars = 51
+    assertEqual(key.length, 51, 'key should be 51 chars');
+  });
+  test('hashApiKey: returns 64-char hex', () => {
+    const hash = hashApiKey('wm_abc123');
+    assertEqual(hash.length, 64, 'hash should be 64 hex chars');
+    assertEqual(/^[0-9a-f]+$/.test(hash), true, 'hash should be hex');
+  });
+  test('hashApiKey: same key → same hash', () => {
+    const key = 'wm_test-key-value';
+    assertEqual(hashApiKey(key), hashApiKey(key), 'should be deterministic');
+  });
+  test('hashApiKey: different keys → different hashes', () => {
+    assertNotEqual(hashApiKey('wm_key1'), hashApiKey('wm_key2'), 'different keys should differ');
+  });
+  test('apiKeyPrefix: returns first 8 chars', () => {
+    const key = 'wm_abcdefghijklmnop';
+    assertEqual(apiKeyPrefix(key), 'wm_abcde', 'prefix should be first 8 chars');
+  });
+}
+
+function assertNotEqual(a, b, msg) {
+  if (a === b) throw new Error(`Expected values to differ, but both are ${JSON.stringify(a)}. ${msg || ''}`);
+}

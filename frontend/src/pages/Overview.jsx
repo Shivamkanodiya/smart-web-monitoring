@@ -1,12 +1,13 @@
 import { useState, useCallback } from 'react';
 import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import {
-  Globe, ArrowUp, ArrowDown, Activity, AlertTriangle, Info,
+  Globe, ArrowUp, ArrowDown, Activity, AlertTriangle, Info, ShieldAlert,
 } from 'lucide-react';
 import { Header }             from '../components/layout/Header';
 import { StatCard }           from '../components/ui/StatCard';
 import { ResponseTimeChart }  from '../components/charts/ResponseTimeChart';
 import { StatusPill }         from '../components/ui/StatusPill';
+import { SslPill }            from '../components/ui/SslPill';
 import { IncidentPanel }      from '../components/incidents/IncidentPanel';
 import { Skeleton, SkeletonText } from '../components/ui/Skeleton';
 import { ErrorState }         from '../components/ui/ErrorState';
@@ -27,6 +28,45 @@ const STAT_ICONS = {
   degraded:  { icon: Activity,       bg: 'var(--amber-tint)',  color: 'var(--amber)'  },
   incidents: { icon: AlertTriangle,  bg: 'var(--purple-tint)', color: 'var(--purple)' },
 };
+
+/** SSL Expiring Soon mini-panel */
+function SslExpiringPanel() {
+  const { data, loading } = useFetch(useCallback(() => dashboardApi.getSslExpiring(), []), []);
+  const sites = data?.sites || [];
+
+  if (!loading && sites.length === 0) return null;
+
+  return (
+    <div className="card card-pad" style={{ marginBottom: 'var(--space-5)', borderLeft: '3px solid var(--amber)' }}>
+      <div className="card-header" style={{ marginBottom: 'var(--space-3)' }}>
+        <span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <ShieldAlert size={15} style={{ color: 'var(--amber)' }} />
+          SSL Expiring Soon
+        </span>
+        <Link to="/websites" className="card-link">View all</Link>
+      </div>
+      {loading ? (
+        <Skeleton style={{ height: 32 }} />
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          {sites.map((s) => (
+            <Link
+              key={s.id}
+              to={`/websites/${s.id}`}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 'var(--space-3)',
+                textDecoration: 'none', color: 'var(--text-primary)',
+              }}
+            >
+              <span style={{ flex: 1, fontSize: 'var(--text-sm)', fontWeight: 600 }}>{s.name}</span>
+              <SslPill days_left={s.days_left} valid_to={s.valid_to} />
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function UptimeCard({ summary, loading }) {
   const pct = summary?.uptimePercent;
@@ -185,6 +225,9 @@ export default function Overview() {
             <UptimeCard summary={summary} loading={summaryFetch.loading} />
           </div>
         </div>
+
+        {/* SSL expiring soon */}
+        <SslExpiringPanel />
 
         {/* Bottom panels */}
         <div className="overview-grid" style={{ marginTop: 'var(--space-5)' }}>

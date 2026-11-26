@@ -66,6 +66,9 @@ const env = {
 
   // Phase 3 — Telegram Bot (optional; alerts fail gracefully if not set)
   TELEGRAM_BOT_TOKEN: optional('TELEGRAM_BOT_TOKEN', ''),  // never log this value
+
+  // Phase 7 — Encryption key for API monitor headers (AES-256-GCM, 32 bytes hex)
+  ENCRYPTION_KEY: optional('ENCRYPTION_KEY', ''),  // 64 hex chars — generate: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 };
 
 module.exports = env;
