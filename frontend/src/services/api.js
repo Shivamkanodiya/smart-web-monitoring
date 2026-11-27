@@ -38,8 +38,15 @@ let refreshing = null; // shared promise so concurrent requests wait for one ref
 api.interceptors.response.use(
   (res) => res,
   async (err) => {
+    // Surface backend { error: { message } } consistently for UI error handlers
+    if (err.response?.data?.error?.message && !err.response.data.message) {
+      err.response.data.message = err.response.data.error.message;
+    }
+
     const original = err.config;
-    if (err.response?.status === 401 && !original._retry) {
+    const isAuthRoute = original?.url?.includes('/api/auth/');
+
+    if (err.response?.status === 401 && !original?._retry && !isAuthRoute) {
       original._retry = true;
       try {
         if (!refreshing) {
@@ -59,7 +66,10 @@ api.interceptors.response.use(
         return api(original);
       } catch {
         clearAccessToken();
-        window.location.href = '/login';
+        const path = window.location.pathname;
+        if (path !== '/login' && path !== '/signup' && !path.startsWith('/status/')) {
+          window.location.href = '/login';
+        }
         return Promise.reject(err);
       }
     }
