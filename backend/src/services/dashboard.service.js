@@ -127,11 +127,7 @@ async function getPerformanceData(userId, range, websiteId = null) {
 
   // ── Current-period average ────────────────────────────────────────────────
   const avgResult = await query(
-    `SELECT
-       ROUND(AVG(cr.response_ms))::int           AS avg_ms,
-       MAX(cr.response_ms)                        AS max_ms,
-       w.name                                     AS slowest_website,
-       MAX(cr.checked_at)                         AS slowest_at
+    `SELECT ROUND(AVG(cr.response_ms))::int AS avg_ms
      FROM check_results cr
      JOIN websites w ON cr.website_id = w.id
      WHERE w.user_id = $1
