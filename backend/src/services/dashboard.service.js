@@ -66,6 +66,8 @@ async function getDashboardSummary(userId, range) {
     uptimePercent,
     avgResponseMs: agg.avg_response_ms ? parseInt(agg.avg_response_ms, 10) : null,
     totalChecks,
+    goodChecks,
+    downChecks: totalChecks - goodChecks,
     openIncidents: parseInt(incResult.rows[0].open_incidents, 10),
   };
 }
