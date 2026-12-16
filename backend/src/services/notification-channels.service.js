@@ -19,7 +19,7 @@ function maskChannel(ch) {
 
 /**
  * Creates a default email channel pointing to the user's account email
- * if one does not already exist. Called lazily when channels are listed.
+ * if one does not already exist. Called once when a user signs up.
  */
 async function ensureDefaultEmailChannel(userId) {
   const existing = await query(
@@ -40,9 +40,8 @@ async function ensureDefaultEmailChannel(userId) {
 
 // ── CRUD ──────────────────────────────────────────────────────────────────────
 
-/** Returns all channels for the user (masked). Creates the default email channel lazily. */
+/** Returns all channels for the user (masked). */
 async function listChannels(userId) {
-  await ensureDefaultEmailChannel(userId);
   const r = await query(
     `SELECT id, type, target, is_enabled, created_at
      FROM notification_channels
@@ -125,6 +124,7 @@ async function getEnabledRawChannels(userId) {
 }
 
 module.exports = {
+  ensureDefaultEmailChannel,
   listChannels,
   getRawChannel,
   getChannel,

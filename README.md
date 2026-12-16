@@ -415,7 +415,9 @@ All backend environment variables are loaded and validated in one place: [`backe
 | `ENCRYPTION_KEY` | Recommended | 64-char hex (`32` bytes) | AES-256-GCM key for encrypting API monitor custom headers |
 | `ALLOW_PRIVATE_URLS` | | `false` | Set `true` only locally to test `localhost`/LAN URLs; keep `false` in prod |
 | `MAX_WEBSITES_PER_USER` | | `20` | Per-account monitor cap |
-| `SMTP_HOST` | | `smtp.gmail.com` | SMTP host for email alerts |
+| `EMAIL_WEBHOOK_URL` | Recommended (Render Free) | `https://script.google.com/macros/s/.../exec` | HTTPS email relay (Apps Script) when SMTP ports are blocked (never logged) |
+| `EMAIL_WEBHOOK_SECRET` | Recommended (Render Free) | random hex string | Shared secret sent to `EMAIL_WEBHOOK_URL` (never logged) |
+| `SMTP_HOST` | | `smtp.gmail.com` | SMTP fallback when `EMAIL_WEBHOOK_URL` is unset |
 | `SMTP_PORT` | | `587` | SMTP port (`465` uses TLS, `587` uses STARTTLS) |
 | `SMTP_USER` | | `you@gmail.com` | SMTP username |
 | `SMTP_PASS` | | Gmail App Password | SMTP password (never logged) |
@@ -434,7 +436,14 @@ All backend environment variables are loaded and validated in one place: [`backe
 
 ## Alert Channel Setup
 
-### Gmail SMTP (Email Alerts)
+### Gmail via Apps Script (Email Alerts on Render Free Tier)
+Render Free Web Services block outbound SMTP ports (`25`, `465`, `587`), so sending via an HTTPS Apps Script Web App (`port 443`, up to 100 emails/day free with `@gmail.com`) avoids `ETIMEDOUT`:
+1. Go to [script.google.com](https://script.google.com) → **New project**.
+2. Paste a `doPost(e)` handler that checks `data.secret`, then calls `MailApp.sendEmail(data.to, data.subject, data.text)` and returns `{ ok: true }`.
+3. Click **Deploy → New deployment → Web app** (**Execute as: Me**, **Who has access: Anyone**) → authorize Gmail → copy the `/exec` URL.
+4. Set `EMAIL_WEBHOOK_URL` and `EMAIL_WEBHOOK_SECRET` in Render.
+
+### Gmail SMTP (Local / Docker Fallback)
 1. Enable **2-Step Verification** on your Google account.
 2. Open **Google Account → Security → 2-Step Verification → App passwords**.
 3. Create an app password (Mail / Custom name) and paste the 16-character password into `SMTP_PASS`.

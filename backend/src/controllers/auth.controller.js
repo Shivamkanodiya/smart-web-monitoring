@@ -1,5 +1,6 @@
 'use strict';
 const { createUser, verifyCredentials } = require('../services/auth.service');
+const { ensureDefaultEmailChannel } = require('../services/notification-channels.service');
 const {
   signAccessToken,
   signRefreshToken,
@@ -18,6 +19,7 @@ async function signup(req, res, next) {
     });
 
     const user = await createUser({ name, email, password });
+    await ensureDefaultEmailChannel(user.id).catch(() => {});
     const accessToken = signAccessToken(user.id);
     const refreshToken = signRefreshToken(user.id);
 

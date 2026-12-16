@@ -93,58 +93,24 @@ async function sendSslAlert(website, daysLeft, threshold) {
   const channels = await getEnabledRawChannels(website.user_id).catch(() => []);
   if (!channels.length) return;
 
-  const { sendToChannel } = require('./alerts.service');
-  // alerts.service doesn't export sendToChannel publicly — use sendAlerts with fake incident
-  // We build a minimal object matching what alert-messages expects
-  const { formatFailureMessage } = require('../utils/alert-messages');
-  const fakeWebsite = { ...website, name: website.name };
-  const fakeIncident = {
-    id: null,
-    failure_type: `ssl_expiring_${threshold}d`,
-    http_code: null,
-  };
+  const { deliverEmail, deliverTelegram, deliverDiscord, sanitiseError } = require('./alerts.service');
 
   const message = daysLeft < 0
     ? `🔴 SSL EXPIRED: The certificate for ${website.name} has expired.`
     : `⚠️ SSL EXPIRING: The certificate for ${website.name} expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'} (threshold: ${threshold}d warning).`;
   const subject = `SSL Certificate ${daysLeft < 0 ? 'Expired' : 'Expiring Soon'}: ${website.name}`;
 
-  // Use private sendToChannel — import alerts module for internal access
-  const alertsModule = require('./alerts.service');
-  // sendAlerts expects a real incident with an id — we skip logging for ssl warnings
   await Promise.allSettled(
-    channels.map((ch) => {
-      // Directly deliver without logging (ssl warnings don't create incidents)
-      const { deliverRaw } = alertsModule;
-      if (deliverRaw) return deliverRaw(ch, message, subject);
-      // Fallback: use sendAlerts with the fake incident (no incident_id logged)
-      return Promise.resolve();
+    channels.map(async (ch) => {
+      try {
+        if (ch.type === 'email')         await deliverEmail(ch.target, subject, message);
+        else if (ch.type === 'telegram') await deliverTelegram(ch.target, message);
+        else if (ch.type === 'discord')  await deliverDiscord(ch.target, message);
+      } catch (err) {
+        console.error(`[ssl] ${ch.type} deliver error:`, sanitiseError(err, ch.type));
+      }
     })
   );
-
-  // Best-effort direct delivery using the alert transport functions
-  const nodemailer = require('nodemailer');
-  const axios      = require('axios');
-  const envCfg     = require('../config/env');
-
-  for (const ch of channels) {
-    try {
-      if (ch.type === 'email' && envCfg.SMTP_HOST && envCfg.SMTP_HOST !== 'your-smtp-host-here') {
-        const t = nodemailer.createTransport({ host: envCfg.SMTP_HOST, port: envCfg.SMTP_PORT, secure: envCfg.SMTP_PORT === 465, auth: { user: envCfg.SMTP_USER, pass: envCfg.SMTP_PASS } });
-        await t.sendMail({ from: envCfg.SMTP_FROM || envCfg.SMTP_USER, to: ch.target, subject, text: message });
-      } else if (ch.type === 'telegram' && envCfg.TELEGRAM_BOT_TOKEN && envCfg.TELEGRAM_BOT_TOKEN !== 'your-telegram-bot-token-here') {
-        await axios.post(`https://api.telegram.org/bot${envCfg.TELEGRAM_BOT_TOKEN}/sendMessage`, { chat_id: ch.target, text: message }, { timeout: 10000 });
-      } else if (ch.type === 'discord') {
-        await axios.post(ch.target, { content: message }, { timeout: 10000 });
-      }
-    } catch (err) {
-      let safeMsg = err.message || String(err);
-      if (envCfg.TELEGRAM_BOT_TOKEN) {
-        safeMsg = safeMsg.replaceAll(envCfg.TELEGRAM_BOT_TOKEN, '[REDACTED]');
-      }
-      console.error(`[ssl] ${ch.type} deliver error:`, safeMsg);
-    }
-  }
 }
 
 /** Returns the latest SSL check for a website. */

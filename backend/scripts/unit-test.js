@@ -454,6 +454,70 @@ async function runMockDeliveryTests() {
     const { formatSubject } = require('../src/utils/alert-messages');
     assert(formatSubject('recovery', 'My Site').startsWith('✅'), 'Recovery subject should start with ✅');
   });
+
+  await testAsync('deliverEmail sends over HTTPS webhook when EMAIL_WEBHOOK_URL is set', async () => {
+    const axios = require('axios');
+    const envCfg = require('../src/config/env');
+    const { deliverEmail, isEmailWebhookConfigured } = require('../src/services/alerts.service');
+
+    const prevUrl = envCfg.EMAIL_WEBHOOK_URL;
+    const prevSec = envCfg.EMAIL_WEBHOOK_SECRET;
+    const prevPost = axios.post;
+    let captured = null;
+
+    try {
+      envCfg.EMAIL_WEBHOOK_URL = 'https://script.google.com/macros/s/fake-id/exec';
+      envCfg.EMAIL_WEBHOOK_SECRET = 'test-webhook-secret';
+      assertEqual(isEmailWebhookConfigured(), true, 'webhook should report configured');
+
+      axios.post = async (url, payload) => {
+        captured = { url, payload };
+        return { data: { ok: true } };
+      };
+      await deliverEmail('alice@example.com', 'Alert Subject', 'Body text');
+      assertEqual(captured.url, envCfg.EMAIL_WEBHOOK_URL);
+      assertEqual(captured.payload.secret, 'test-webhook-secret');
+      assertEqual(captured.payload.to, 'alice@example.com');
+      assertEqual(captured.payload.subject, 'Alert Subject');
+    } finally {
+      envCfg.EMAIL_WEBHOOK_URL = prevUrl;
+      envCfg.EMAIL_WEBHOOK_SECRET = prevSec;
+      axios.post = prevPost;
+    }
+  });
+
+  await testAsync('deliverEmail throws when webhook replies ok: false and sanitiseError redacts secrets', async () => {
+    const axios = require('axios');
+    const envCfg = require('../src/config/env');
+    const { deliverEmail, sanitiseError } = require('../src/services/alerts.service');
+
+    const prevUrl = envCfg.EMAIL_WEBHOOK_URL;
+    const prevSec = envCfg.EMAIL_WEBHOOK_SECRET;
+    const prevPost = axios.post;
+
+    try {
+      envCfg.EMAIL_WEBHOOK_URL = 'https://script.google.com/macros/s/secret-deploy-id/exec';
+      envCfg.EMAIL_WEBHOOK_SECRET = 'top-secret-phrase';
+      axios.post = async () => ({ data: { ok: false, error: 'Unauthorized' } });
+
+      let threw = false;
+      try { await deliverEmail('alice@example.com', 'S', 'T'); }
+      catch (e) { threw = e.message.includes('Unauthorized'); }
+      assert(threw, 'deliverEmail should throw when webhook returns ok: false');
+
+      const masked = sanitiseError({
+        message: 'Failed calling https://script.google.com/macros/s/secret-deploy-id/exec with top-secret-phrase',
+        config: { url: 'https://script.google.com/macros/s/secret-deploy-id/exec?x=1' },
+        response: { status: 500 },
+      }, 'email');
+      assert(!masked.includes('secret-deploy-id'), `Webhook URL leaked: ${masked}`);
+      assert(!masked.includes('top-secret-phrase'), `Webhook secret leaked: ${masked}`);
+    } finally {
+      envCfg.EMAIL_WEBHOOK_URL = prevUrl;
+      envCfg.EMAIL_WEBHOOK_SECRET = prevSec;
+      axios.post = prevPost;
+    }
+  });
 }
 
 // ── Summary ───────────────────────────────────────────────────────────────────

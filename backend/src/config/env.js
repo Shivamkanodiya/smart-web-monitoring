@@ -57,7 +57,9 @@ const env = {
   ALLOW_PRIVATE_URLS:  process.env.ALLOW_PRIVATE_URLS === 'true',
   MAX_WEBSITES_PER_USER: parseInt(optional('MAX_WEBSITES_PER_USER', '20'), 10),
 
-  // Phase 3 — SMTP (all optional; alerts fail gracefully if not set)
+  // Phase 3 — Email (optional HTTPS webhook for Render Free + SMTP fallback)
+  EMAIL_WEBHOOK_URL:    optional('EMAIL_WEBHOOK_URL', ''),     // never log this value
+  EMAIL_WEBHOOK_SECRET: optional('EMAIL_WEBHOOK_SECRET', ''),  // never log this value
   SMTP_HOST: optional('SMTP_HOST', ''),
   SMTP_PORT: parseInt(optional('SMTP_PORT', '587'), 10),
   SMTP_USER: optional('SMTP_USER', ''),

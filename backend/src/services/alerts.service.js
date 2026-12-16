@@ -13,6 +13,12 @@ const { getEnabledRawChannels } = require('./notification-channels.service');
 
 // ── Transport helpers ─────────────────────────────────────────────────────────
 
+function isEmailWebhookConfigured() {
+  return !!(env.EMAIL_WEBHOOK_URL &&
+            /^https?:\/\//i.test(env.EMAIL_WEBHOOK_URL) &&
+            !env.EMAIL_WEBHOOK_URL.includes('your-apps-script'));
+}
+
 function isSmtpConfigured() {
   return !!(env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS &&
             env.SMTP_HOST !== 'your-smtp-host-here' &&
@@ -20,14 +26,36 @@ function isSmtpConfigured() {
             env.SMTP_PASS !== 'your-gmail-app-password-here');
 }
 
+function isEmailConfigured() {
+  return isEmailWebhookConfigured() || isSmtpConfigured();
+}
+
 function isTelegramConfigured() {
   return !!(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_BOT_TOKEN !== 'your-telegram-bot-token-here');
 }
 
-/** Sends via Gmail SMTP using Nodemailer. Never logs the SMTP password. */
+/**
+ * Sends email via HTTPS webhook (e.g. Google Apps Script for Render Free)
+ * or falls back to SMTP using Nodemailer. Never logs credentials or webhook URLs.
+ */
 async function deliverEmail(to, subject, text) {
+  if (isEmailWebhookConfigured()) {
+    const res = await axios.post(
+      env.EMAIL_WEBHOOK_URL,
+      { secret: env.EMAIL_WEBHOOK_SECRET, to, subject, text },
+      { timeout: 15000, maxRedirects: 5 }
+    );
+    if (!res.data || res.data.ok !== true) {
+      throw new Error(res.data?.error || 'Email webhook rejected the request');
+    }
+    return;
+  }
+
   if (!isSmtpConfigured()) {
-    throw Object.assign(new Error('SMTP is not configured — set SMTP_HOST, SMTP_USER, SMTP_PASS in .env'), { code: 'SMTP_NOT_CONFIGURED' });
+    throw Object.assign(
+      new Error('Email is not configured — set EMAIL_WEBHOOK_URL or SMTP_* in .env'),
+      { code: 'SMTP_NOT_CONFIGURED' }
+    );
   }
   const transporter = nodemailer.createTransport({
     host:   env.SMTP_HOST,
@@ -125,12 +153,21 @@ async function sendToChannel({ channel, message, subject, userId, incidentId, al
  */
 function sanitiseError(err, channelType) {
   let msg = err.message || String(err);
-  if (channelType === 'telegram' && env.TELEGRAM_BOT_TOKEN) {
-    msg = msg.replace(env.TELEGRAM_BOT_TOKEN, '[REDACTED]');
+  if (env.TELEGRAM_BOT_TOKEN) {
+    msg = msg.replaceAll(env.TELEGRAM_BOT_TOKEN, '[REDACTED]');
   }
-  // Axios errors include the full URL — truncate at '?'
+  if (env.EMAIL_WEBHOOK_SECRET) {
+    msg = msg.replaceAll(env.EMAIL_WEBHOOK_SECRET, '[REDACTED]');
+  }
+  if (env.EMAIL_WEBHOOK_URL) {
+    msg = msg.replaceAll(env.EMAIL_WEBHOOK_URL, '[REDACTED]');
+  }
+  // Axios errors include the full URL — strip tokens/deployment paths before storing
   if (err.config && err.config.url) {
-    const safeUrl = err.config.url.replace(/\/bot[^/]+\//, '/bot[REDACTED]/');
+    let safeUrl = err.config.url.replace(/\/bot[^/]+\//, '/bot[REDACTED]/');
+    if (channelType === 'email' && env.EMAIL_WEBHOOK_URL && safeUrl.startsWith(env.EMAIL_WEBHOOK_URL)) {
+      safeUrl = '[EMAIL_WEBHOOK]';
+    }
     msg = `HTTP ${err.response?.status || 'error'} at ${safeUrl.split('?')[0]}`;
   }
   return msg.slice(0, 500); // cap length
@@ -182,5 +219,16 @@ async function sendTestAlert(channel, userId) {
   });
 }
 
-module.exports = { sendAlerts, sendTestAlert, isSmtpConfigured, isTelegramConfigured };
+module.exports = {
+  sendAlerts,
+  sendTestAlert,
+  deliverEmail,
+  deliverTelegram,
+  deliverDiscord,
+  sanitiseError,
+  isEmailWebhookConfigured,
+  isEmailConfigured,
+  isSmtpConfigured,
+  isTelegramConfigured,
+};
 
