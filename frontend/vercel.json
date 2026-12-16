@@ -1,5 +1,16 @@
 {
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/api/:path*",
+      "destination": "https://smart-web-monitoring.onrender.com/api/:path*"
+    },
+    {
+      "source": "/health",
+      "destination": "https://smart-web-monitoring.onrender.com/health"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }
