@@ -1,5 +1,6 @@
 'use strict';
 const env = require('../config/env');
+const logger = require('../utils/logger');
 const { runDueChecks } = require('../services/scheduler.service');
 
 /**
@@ -32,7 +33,7 @@ async function triggerChecks(req, res) {
 
   // Run checks in background (do not await)
   runDueChecks().catch((err) =>
-    console.error('[internal] Background check error:', err.message)
+    logger.error('Internal run-checks background error', { message: err.message })
   );
 }
 

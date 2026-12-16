@@ -1,5 +1,5 @@
 'use strict';
-const { validate } = require('../middleware/validate');
+const { validate, parseId } = require('../middleware/validate');
 const { parseRangeToHours, calculateUptime } = require('../utils/uptime');
 const { maskHeaders } = require('../utils/phase7-helpers');
 const {
@@ -83,7 +83,11 @@ async function create(req, res, next) {
         const e = new Error('host is required for tcp monitors');
         e.status = 400; e.code = 'VALIDATION_ERROR'; throw e;
       }
-      withDefaults.url   = req.body.host; // store TCP host in url column
+      if (withDefaults.port === undefined) {
+        const e = new Error('port is required for tcp monitors');
+        e.status = 400; e.code = 'VALIDATION_ERROR'; throw e;
+      }
+      withDefaults.url = req.body.host; // store TCP host in url column
     }
 
     // Method
@@ -113,7 +117,7 @@ async function create(req, res, next) {
 
 async function getOne(req, res, next) {
   try {
-    const website = await getWebsite(parseInt(req.params.id, 10), req.userId);
+    const website = await getWebsite(parseId(req.params.id, 'id'), req.userId);
     const range = parseRange(req);
     const rangeHours = parseRangeToHours(range);
     const uptime  = await calculateUptime(website.id, rangeHours, website.interval_minutes);
@@ -124,9 +128,11 @@ async function getOne(req, res, next) {
 
 async function update(req, res, next) {
   try {
+    const id = parseId(req.params.id, 'id');
     const fields = validate(req.body, UPDATE_SCHEMA);
     if (req.body.is_public !== undefined)   fields.is_public = !!req.body.is_public;
     if (req.body.expected_keyword === '')   fields.expected_keyword = null;
+    if (req.body.host !== undefined)        fields.host = req.body.host;
     if (req.body.url)                       fields.url = req.body.url;
     if (req.body.method) {
       const m = req.body.method.toUpperCase();
@@ -139,26 +145,27 @@ async function update(req, res, next) {
     if (req.body.body !== undefined)        fields.body    = req.body.body;
     if (req.body.expected_status !== undefined) fields.expected_status = req.body.expected_status || null;
 
-    const website = await updateWebsite(parseInt(req.params.id, 10), req.userId, fields);
+    const website = await updateWebsite(id, req.userId, fields);
     return res.json({ website: sanitise(website) });
   } catch (err) { next(err); }
 }
 
 async function pause(req, res, next) {
   try {
+    const id = parseId(req.params.id, 'id');
     const paused = req.body?.paused;
     if (typeof paused !== 'boolean' && paused !== 'true' && paused !== 'false') {
       const e = new Error('paused must be a boolean');
       e.status = 400; e.code = 'VALIDATION_ERROR'; throw e;
     }
-    const data = await setPaused(parseInt(req.params.id, 10), req.userId, Boolean(paused));
+    const data = await setPaused(id, req.userId, paused === true || paused === 'true');
     return res.json(data);
   } catch (err) { next(err); }
 }
 
 async function remove(req, res, next) {
   try {
-    await deleteWebsite(parseInt(req.params.id, 10), req.userId);
+    await deleteWebsite(parseId(req.params.id, 'id'), req.userId);
     return res.status(204).send();
   } catch (err) { next(err); }
 }
@@ -166,7 +173,7 @@ async function remove(req, res, next) {
 async function results(req, res, next) {
   try {
     const rangeHours = parseRangeToHours(parseRange(req));
-    const rows = await getWebsiteResults(parseInt(req.params.id, 10), req.userId, rangeHours);
+    const rows = await getWebsiteResults(parseId(req.params.id, 'id'), req.userId, rangeHours);
     return res.json({ results: rows, range: parseRange(req) });
   } catch (err) { next(err); }
 }
@@ -175,19 +182,20 @@ async function results(req, res, next) {
 
 async function listMW(req, res, next) {
   try {
-    const windows = await listMaintenanceWindows(parseInt(req.params.id, 10), req.userId);
+    const windows = await listMaintenanceWindows(parseId(req.params.id, 'id'), req.userId);
     return res.json({ windows });
   } catch (err) { next(err); }
 }
 
 async function createMW(req, res, next) {
   try {
-    const { starts_at, ends_at } = req.body;
+    const id = parseId(req.params.id, 'id');
+    const { starts_at, ends_at } = req.body || {};
     if (!starts_at || !ends_at) {
       const e = new Error('starts_at and ends_at are required');
       e.status = 400; e.code = 'VALIDATION_ERROR'; throw e;
     }
-    const w = await createMaintenanceWindow(parseInt(req.params.id, 10), req.userId, { starts_at, ends_at });
+    const w = await createMaintenanceWindow(id, req.userId, { starts_at, ends_at });
     return res.status(201).json({ window: w });
   } catch (err) { next(err); }
 }
@@ -195,8 +203,8 @@ async function createMW(req, res, next) {
 async function deleteMW(req, res, next) {
   try {
     await deleteMaintenanceWindow(
-      parseInt(req.params.id, 10), req.userId,
-      parseInt(req.params.windowId, 10)
+      parseId(req.params.id, 'id'), req.userId,
+      parseId(req.params.windowId, 'windowId')
     );
     return res.status(204).send();
   } catch (err) { next(err); }

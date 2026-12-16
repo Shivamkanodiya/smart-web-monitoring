@@ -13,9 +13,11 @@ export const setAccessToken  = (t) => { accessToken = t; };
 export const getAccessToken  = ()  => accessToken;
 export const clearAccessToken = () => { accessToken = null; };
 
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
 // ── Main Axios instance ──────────────────────────────────────────────────────
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '',
+  baseURL: API_BASE,
   withCredentials: true, // send refresh-token cookie
 });
 
@@ -29,7 +31,7 @@ api.interceptors.request.use((config) => {
 
 // ── Refresh helper (separate instance — avoids interceptor loop) ─────────────
 const refreshAxios = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '',
+  baseURL: API_BASE,
   withCredentials: true,
 });
 

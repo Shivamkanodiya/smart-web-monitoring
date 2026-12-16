@@ -29,6 +29,8 @@ jest.mock('bcrypt', () => ({
 // Stub scheduler so it doesn't boot crons
 jest.mock('../services/scheduler.service', () => ({
   startScheduler: jest.fn(),
+  runDueChecks: jest.fn().mockResolvedValue(undefined),
+  runSslChecks: jest.fn().mockResolvedValue(undefined),
 }));
 
 // Stub ssl / heartbeat services that try to connect on import
@@ -159,5 +161,79 @@ describe('SSRF protection — POST /api/websites', () => {
       .send({ name: 'test', url: 'http://192.168.1.1', type: 'http' });
     expect(res.status).not.toBe(201);
     expect(res.status).not.toBe(200);
+  });
+
+  it('TCP localhost with valid JWT → 400 SSRF_BLOCKED', async () => {
+    const { query } = require('../config/db');
+    const { signAccessToken } = require('../services/token.service');
+    const token = signAccessToken(1);
+    query.mockResolvedValueOnce({ rows: [{ cnt: '0' }], rowCount: 1 });
+
+    const res = await request(app)
+      .post('/api/websites')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'tcp-local', type: 'tcp', host: '127.0.0.1', port: 5432, interval_minutes: 5 });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('SSRF_BLOCKED');
+  });
+});
+
+describe('Production hardening — proxy, param validation, and x-api-key read-only', () => {
+  it('handles X-Forwarded-For behind Render proxy cleanly', async () => {
+    const res = await request(app)
+      .get('/api/unknown-proxy-check')
+      .set('X-Forwarded-For', '203.0.113.10');
+    expect(res.status).toBe(404);
+  });
+
+  it('non-numeric :id returns 400 instead of Postgres 500', async () => {
+    const { signAccessToken } = require('../services/token.service');
+    const token = signAccessToken(1);
+
+    const res = await request(app)
+      .get('/api/websites/not-an-id')
+      .set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('x-api-key allows GET /api/websites and /api/dashboard/summary', async () => {
+    const { query } = require('../config/db');
+    query
+      .mockResolvedValueOnce({ rows: [{ user_id: 1 }], rowCount: 1 }) // verifyApiKey
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 });              // listWebsites
+
+    const resList = await request(app)
+      .get('/api/websites')
+      .set('x-api-key', 'wm_valid_test_key_1234567890');
+    expect(resList.status).toBe(200);
+
+    query
+      .mockResolvedValueOnce({ rows: [{ user_id: 1 }], rowCount: 1 }) // verifyApiKey
+      .mockResolvedValueOnce({ rows: [{ total: '0', up: '0', down: '0', degraded: '0', pending: '0' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ total_checks: '0', good_checks: '0', avg_response_ms: null }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ open_incidents: '0' }], rowCount: 1 });
+
+    const resSummary = await request(app)
+      .get('/api/dashboard/summary')
+      .set('x-api-key', 'wm_valid_test_key_1234567890');
+    expect(resSummary.status).toBe(200);
+  });
+
+  it('x-api-key cannot write (403 READ_ONLY) or manage /api/api-keys (401)', async () => {
+    const { query } = require('../config/db');
+    query.mockResolvedValueOnce({ rows: [{ user_id: 1 }], rowCount: 1 });
+
+    const resWrite = await request(app)
+      .post('/api/websites')
+      .set('x-api-key', 'wm_valid_test_key_1234567890')
+      .send({ name: 'test', url: 'https://example.com', interval_minutes: 5 });
+    expect(resWrite.status).toBe(403);
+    expect(resWrite.body.error.code).toBe('READ_ONLY');
+
+    const resKeys = await request(app)
+      .get('/api/api-keys')
+      .set('x-api-key', 'wm_valid_test_key_1234567890');
+    expect(resKeys.status).toBe(401);
   });
 });

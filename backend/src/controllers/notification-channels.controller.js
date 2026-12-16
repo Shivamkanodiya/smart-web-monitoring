@@ -1,5 +1,5 @@
 'use strict';
-const { validate } = require('../middleware/validate');
+const { validate, parseId } = require('../middleware/validate');
 const {
   listChannels,
   getChannel,
@@ -33,6 +33,7 @@ async function create(req, res, next) {
 /** PUT /api/notification-channels/:id */
 async function update(req, res, next) {
   try {
+    const id = parseId(req.params.id, 'id');
     const fields = validate(req.body, {
       target:     { type: 'string', minLength: 1, maxLength: 1024, optional: true },
       is_enabled: { type: 'string', optional: true },   // accept "true"/"false" strings too
@@ -41,7 +42,7 @@ async function update(req, res, next) {
     if (fields.is_enabled !== undefined) {
       fields.is_enabled = fields.is_enabled === 'true' || fields.is_enabled === true;
     }
-    const channel = await updateChannel(parseInt(req.params.id, 10), req.userId, fields);
+    const channel = await updateChannel(id, req.userId, fields);
     return res.json({ channel });
   } catch (err) { next(err); }
 }
@@ -49,7 +50,7 @@ async function update(req, res, next) {
 /** DELETE /api/notification-channels/:id */
 async function remove(req, res, next) {
   try {
-    await deleteChannel(parseInt(req.params.id, 10), req.userId);
+    await deleteChannel(parseId(req.params.id, 'id'), req.userId);
     return res.status(204).send();
   } catch (err) { next(err); }
 }
@@ -57,7 +58,7 @@ async function remove(req, res, next) {
 /** GET /api/notification-channels/:id */
 async function getOne(req, res, next) {
   try {
-    const channel = await getChannel(parseInt(req.params.id, 10), req.userId);
+    const channel = await getChannel(parseId(req.params.id, 'id'), req.userId);
     return res.json({ channel });
   } catch (err) { next(err); }
 }
@@ -66,7 +67,7 @@ async function getOne(req, res, next) {
 async function sendTest(req, res, next) {
   try {
     // Get the raw (unmasked) channel for delivery — never expose raw to response
-    const rawChannel = await getRawChannel(parseInt(req.params.id, 10), req.userId);
+    const rawChannel = await getRawChannel(parseId(req.params.id, 'id'), req.userId);
     // sendTestAlert logs the notification internally (delivery_status = sent|pending)
     await sendTestAlert(rawChannel, req.userId);
     return res.json({ message: `Test alert sent via ${rawChannel.type}` });

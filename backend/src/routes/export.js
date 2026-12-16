@@ -1,7 +1,8 @@
 'use strict';
 const rateLimit = require('express-rate-limit');
 const { Router } = require('express');
-const { requireAuth } = require('../middleware/auth');
+const { authenticate, readOnly } = require('../middleware/auth');
+const { parseId } = require('../middleware/validate');
 const { query } = require('../config/db');
 const { buildCsv } = require('../utils/phase6-helpers');
 const { parseRangeToHours } = require('../utils/uptime');
@@ -9,16 +10,13 @@ const { parseRangeToHours } = require('../utils/uptime');
 const limiter = rateLimit({ windowMs: 60_000, max: 20, standardHeaders: true, legacyHeaders: false });
 
 const router = Router();
-router.use(requireAuth);
+router.use(authenticate, readOnly);
 router.use(limiter);
 
 /** GET /api/export/results.csv?website_id=&range=24h|7d|30d */
 router.get('/results.csv', async (req, res, next) => {
   try {
-    const websiteId = parseInt(req.query.website_id, 10);
-    if (!websiteId) {
-      return res.status(400).json({ error: { message: 'website_id is required' } });
-    }
+    const websiteId = parseId(req.query.website_id, 'website_id');
     const range      = ['24h','7d','30d'].includes(req.query.range) ? req.query.range : '24h';
     const rangeHours = parseRangeToHours(range);
 
@@ -66,7 +64,7 @@ router.get('/incidents.csv', async (req, res, next) => {
       cond += ` AND i.status = $${params.length}`;
     }
     if (req.query.website_id) {
-      params.push(parseInt(req.query.website_id, 10));
+      params.push(parseId(req.query.website_id, 'website_id'));
       cond += ` AND i.website_id = $${params.length}`;
     }
 

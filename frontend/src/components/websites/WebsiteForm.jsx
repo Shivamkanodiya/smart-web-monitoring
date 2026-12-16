@@ -54,8 +54,12 @@ function validate(fields) {
   }
 
   if (fields.type === 'api' && fields.headers.trim()) {
-    try { JSON.parse(fields.headers); }
-    catch { e.headers = 'Must be valid JSON object (e.g. {"X-Key":"value"})'; }
+    try {
+      const parsed = JSON.parse(fields.headers);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        e.headers = 'Must be a JSON object (e.g. {"X-Key":"value"})';
+      }
+    } catch { e.headers = 'Must be valid JSON object (e.g. {"X-Key":"value"})'; }
   }
 
   if (fields.type === 'api' && fields.expected_status !== '') {
@@ -131,8 +135,8 @@ export function WebsiteForm({ initial, onSave, onClose, loading, serverError }) 
       payload.url = fields.url.trim();
       payload.degraded_threshold_ms = Number(fields.degraded_threshold_ms);
       payload.method = fields.method;
-      if (fields.expected_status !== '') payload.expected_status = Number(fields.expected_status);
-      if (fields.body.trim()) payload.body = fields.body.trim();
+      payload.expected_status = fields.expected_status !== '' ? Number(fields.expected_status) : null;
+      payload.body = fields.body.trim() || null;
       if (fields.headers.trim()) {
         try {
           payload.headers = JSON.parse(fields.headers);

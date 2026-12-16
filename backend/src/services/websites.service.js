@@ -1,6 +1,6 @@
 'use strict';
 const { query } = require('../config/db');
-const { validateUrl } = require('../utils/ssrf');
+const { validateUrl, validateTcpHost } = require('../utils/ssrf');
 const { encryptHeaders, maskHeaders } = require('../utils/phase7-helpers');
 const crypto = require('crypto');
 const env = require('../config/env');
@@ -63,10 +63,12 @@ async function createWebsite(userId, fields) {
     throw e;
   }
 
-  // URL validation for http/api types only
+  // URL / TCP host validation
   let safeUrl = url || null;
   if ((type === 'http' || type === 'api') && url) {
     safeUrl = await validateUrl(url);
+  } else if (type === 'tcp') {
+    safeUrl = await validateTcpHost(url);
   }
 
   // Encrypt headers if provided
@@ -74,7 +76,12 @@ async function createWebsite(userId, fields) {
   if (headers && Object.keys(headers).length > 0) {
     const encKey = env.ENCRYPTION_KEY && env.ENCRYPTION_KEY.length === 64
       ? Buffer.from(env.ENCRYPTION_KEY, 'hex') : null;
-    if (encKey) headers_encrypted = encryptHeaders(headers, encKey);
+    if (!encKey) {
+      const e = new Error('ENCRYPTION_KEY (64 hex chars) must be set to save custom API headers');
+      e.status = 503; e.code = 'ENCRYPTION_NOT_CONFIGURED';
+      throw e;
+    }
+    headers_encrypted = encryptHeaders(headers, encKey);
   }
 
   // Heartbeat token
@@ -114,15 +121,27 @@ async function getWebsite(websiteId, userId) {
 }
 
 async function updateWebsite(websiteId, userId, fields) {
-  if (fields.url) fields.url = await validateUrl(fields.url);
+  if (fields.host !== undefined) {
+    fields.url = await validateTcpHost(fields.host);
+    delete fields.host;
+  } else if (fields.url) {
+    fields.url = await validateUrl(fields.url);
+  }
 
   // Encrypt updated headers
   if (fields.headers !== undefined) {
-    const encKey = env.ENCRYPTION_KEY && env.ENCRYPTION_KEY.length === 64
-      ? Buffer.from(env.ENCRYPTION_KEY, 'hex') : null;
-    fields.headers_encrypted = (encKey && fields.headers && Object.keys(fields.headers).length)
-      ? encryptHeaders(fields.headers, encKey)
-      : null;
+    if (fields.headers && Object.keys(fields.headers).length > 0) {
+      const encKey = env.ENCRYPTION_KEY && env.ENCRYPTION_KEY.length === 64
+        ? Buffer.from(env.ENCRYPTION_KEY, 'hex') : null;
+      if (!encKey) {
+        const e = new Error('ENCRYPTION_KEY (64 hex chars) must be set to save custom API headers');
+        e.status = 503; e.code = 'ENCRYPTION_NOT_CONFIGURED';
+        throw e;
+      }
+      fields.headers_encrypted = encryptHeaders(fields.headers, encKey);
+    } else {
+      fields.headers_encrypted = null;
+    }
     delete fields.headers;
   }
 
@@ -148,7 +167,8 @@ async function updateWebsite(websiteId, userId, fields) {
      WHERE id = $${idx++} AND user_id = $${idx}
      RETURNING id, name, url, interval_minutes, timeout_seconds,
                degraded_threshold_ms, status, is_paused, last_checked_at, created_at,
-               expected_keyword, is_public`,
+               expected_keyword, is_public, type, method, headers_encrypted, body,
+               expected_status, port, heartbeat_token, heartbeat_grace_minutes, last_heartbeat_at`,
     values
   );
   if (!result.rows[0]) throw notFound(websiteId);

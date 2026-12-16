@@ -24,6 +24,9 @@ const apiKeysRouter              = require('./routes/api-keys');
 
 const app = express();
 
+// Trust the first reverse proxy (Render / nginx) so req.ip and rate limits see client IP
+app.set('trust proxy', 1);
+
 // ── Security headers ──────────────────────────────────────────────────────────
 app.use(helmet({
   // Allow SVG badges to be embedded in external pages
@@ -40,9 +43,14 @@ const globalLimiter = rateLimit({
 app.use(globalLimiter);
 
 // ── CORS ──────────────────────────────────────────────────────────────────────
-const allowedOrigins = new Set([env.FRONTEND_URL]);
+const configuredOrigins = String(env.FRONTEND_URL || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+const allowedOrigins = new Set(configuredOrigins);
 if (!env.isProd) {
   allowedOrigins.add('http://localhost:5173');
+  allowedOrigins.add('http://localhost:3080');
 }
 app.use(
   cors({

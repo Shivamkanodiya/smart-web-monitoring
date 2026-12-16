@@ -1,13 +1,14 @@
 'use strict';
 const { Router } = require('express');
-const { requireAuth } = require('../middleware/auth');
+const { authenticate, readOnly } = require('../middleware/auth');
 const { summary, responseTime, performance, sslExpiring } = require('../controllers/dashboard.controller');
 
 const router = Router();
+router.use(authenticate, readOnly);
 
-router.get('/summary',       requireAuth, summary);
-router.get('/response-time', requireAuth, responseTime);
-router.get('/performance',   requireAuth, performance);
-router.get('/ssl-expiring',  requireAuth, sslExpiring);
+router.get('/summary',       summary);
+router.get('/response-time', responseTime);
+router.get('/performance',   performance);
+router.get('/ssl-expiring',  sslExpiring);
 
 module.exports = router;

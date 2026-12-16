@@ -166,7 +166,7 @@ async function testAsync(name, fn) {
 // Async SSRF tests (validateUrl rejects known-bad hosts)
 async function runAsyncSsrfTests() {
   console.log('\n── 3b. validateUrl async (private hostnames) ─────────────────────────');
-  const { validateUrl } = require('../src/utils/ssrf');
+  const { validateUrl, validateTcpHost } = require('../src/utils/ssrf');
 
   await testAsync('ftp:// URL rejected', async () => {
     try { await validateUrl('ftp://example.com'); }
@@ -197,11 +197,38 @@ async function runAsyncSsrfTests() {
       // DNS failure is acceptable in sandboxed environment
     }
   });
+
+  await testAsync('TCP localhost rejected', async () => {
+    try { await validateTcpHost('localhost'); }
+    catch (e) { if (e.code === 'SSRF_BLOCKED') { e.__isExpected = true; throw e; } throw e; }
+  });
+
+  await testAsync('TCP 192.168.1.1 rejected', async () => {
+    try { await validateTcpHost('192.168.1.1'); }
+    catch (e) { if (e.code === 'SSRF_BLOCKED') { e.__isExpected = true; throw e; } throw e; }
+  });
+
+  await testAsync('TCP host:port format rejected', async () => {
+    try { await validateTcpHost('example.com:443'); }
+    catch (e) { if (e.code === 'INVALID_HOST') { e.__isExpected = true; throw e; } throw e; }
+  });
 }
 
 // ── 4. validate() middleware ───────────────────────────────────────────────────
 console.log('\n── 4. validate() middleware — number + optional ──────────────────────');
-const { validate } = require('../src/middleware/validate');
+const { validate, parseId } = require('../src/middleware/validate');
+
+test('parseId: valid numeric string → integer', () => {
+  assertEqual(parseId('42'), 42);
+});
+
+test('parseId: non-numeric or zero throws VALIDATION_ERROR', () => {
+  for (const bad of ['abc', '0', '-5', '1.5', '']) {
+    let threw = false;
+    try { parseId(bad); } catch (e) { threw = e.code === 'VALIDATION_ERROR'; }
+    assertEqual(threw, true, `expected VALIDATION_ERROR for ${JSON.stringify(bad)}`);
+  }
+});
 
 test('number: valid integer in range', () => {
   const r = validate({ interval_minutes: '5' }, {

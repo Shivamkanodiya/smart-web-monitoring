@@ -1,5 +1,6 @@
 'use strict';
 const { listIncidents, getIncidentById } = require('../services/incidents.service');
+const { parseId } = require('../middleware/validate');
 
 function parsePage(req) {
   const p = parseInt(req.query.page, 10);
@@ -14,9 +15,10 @@ function parseLimit(req) {
 async function list(req, res, next) {
   try {
     const { status, website_id } = req.query;
+    const websiteId = website_id ? parseId(website_id, 'website_id') : null;
     const result = await listIncidents(req.userId, {
       status: status || null,
-      websiteId: website_id || null,
+      websiteId,
       page:  parsePage(req),
       limit: parseLimit(req),
     });
@@ -27,7 +29,7 @@ async function list(req, res, next) {
 /** GET /api/incidents/:id */
 async function getOne(req, res, next) {
   try {
-    const data = await getIncidentById(parseInt(req.params.id, 10), req.userId);
+    const data = await getIncidentById(parseId(req.params.id, 'id'), req.userId);
     return res.json(data);
   } catch (err) { next(err); }
 }

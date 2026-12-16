@@ -17,11 +17,12 @@
  * Returns an object containing only the validated (and trimmed) values.
  */
 function validate(body, schema) {
+  const safeBody = body && typeof body === 'object' ? body : {};
   const errors = [];
   const result = {};
 
   for (const [field, rules] of Object.entries(schema)) {
-    const raw = body[field];
+    const raw = safeBody[field];
     const isEmpty = raw === undefined || raw === null || raw === '';
 
     // Optional fields: skip entirely when absent
@@ -99,4 +100,26 @@ function validate(body, schema) {
   return result;
 }
 
-module.exports = { validate };
+/**
+ * Parses a positive integer ID from route/query strings.
+ * Throws 400 VALIDATION_ERROR instead of passing NaN to PostgreSQL.
+ */
+function parseId(raw, label = 'id') {
+  const str = String(raw ?? '').trim();
+  if (!/^\d+$/.test(str)) {
+    const err = new Error(`${label} must be a positive integer`);
+    err.code = 'VALIDATION_ERROR';
+    err.status = 400;
+    throw err;
+  }
+  const num = Number(str);
+  if (!Number.isSafeInteger(num) || num < 1) {
+    const err = new Error(`${label} must be a positive integer`);
+    err.code = 'VALIDATION_ERROR';
+    err.status = 400;
+    throw err;
+  }
+  return num;
+}
+
+module.exports = { validate, parseId };

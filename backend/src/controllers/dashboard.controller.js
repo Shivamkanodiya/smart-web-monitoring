@@ -1,5 +1,6 @@
 'use strict';
 const { getDashboardSummary, getResponseTimeData, getPerformanceData } = require('../services/dashboard.service');
+const { parseId } = require('../middleware/validate');
 
 const VALID_RANGES = new Set(['24h', '7d', '30d']);
 
@@ -25,7 +26,7 @@ async function responseTime(req, res, next) {
 async function performance(req, res, next) {
   try {
     const range     = VALID_RANGES.has(req.query.range) ? req.query.range : '24h';
-    const websiteId = req.query.website_id ? parseInt(req.query.website_id, 10) : null;
+    const websiteId = req.query.website_id ? parseId(req.query.website_id, 'website_id') : null;
     const data      = await getPerformanceData(req.userId, range, websiteId);
     return res.json(data);
   } catch (err) { next(err); }

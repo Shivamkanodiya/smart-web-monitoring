@@ -4,13 +4,16 @@ const { query } = require('../config/db');
 const { checkWebsite, persistResult } = require('./checker.service');
 const { checkOverdueHeartbeats } = require('./heartbeat.service');
 const { checkSsl, getSslDueWebsites } = require('./ssl.service');
-const env = require('../config/env');
+const logger = require('../utils/logger');
 
 /** Website IDs currently being checked. Prevents overlapping runs for the same site. */
 const checkingLock = new Set();
+let sslRunning = false;
+let lastCleanupAt = 0;
 
 /** Max parallel checks in one run. */
 const CONCURRENCY = 5;
+const CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 // ── Database ──────────────────────────────────────────────────────────────────
 
@@ -44,10 +47,12 @@ async function runSingleCheck(website) {
   try {
     const result = await checkWebsite(website);
     await persistResult(website, result);
-    const label = website.url || `${website.host}:${website.port}` || website.name;
-    console.log(`[scheduler] ${label} → ${result.status} (${result.response_ms ?? '?'}ms)`);
+    const label = website.type === 'tcp'
+      ? `${website.url}:${website.port}`
+      : (website.url || website.name);
+    logger.info('Check completed', { websiteId: website.id, target: label, status: result.status, responseMs: result.response_ms ?? null });
   } catch (err) {
-    console.error(`[scheduler] Error checking website id=${website.id}:`, err.message);
+    logger.error('Error checking website', { websiteId: website.id, message: err.message });
   } finally {
     checkingLock.delete(website.id);
   }
@@ -55,26 +60,39 @@ async function runSingleCheck(website) {
 
 /**
  * Fetches due websites and runs up to CONCURRENCY checks at a time.
- * Also checks overdue heartbeats.
+ * Also checks overdue heartbeats and triggers daily SSL / cleanup when due.
  */
 async function runDueChecks() {
+  // Heartbeat overdue check (lightweight, runs every cycle even if 0 HTTP sites due)
+  checkOverdueHeartbeats().catch((err) =>
+    logger.error('Heartbeat overdue check error', { message: err.message })
+  );
+
+  // SSL checks are internally filtered to >=23h since last check, so calling here
+  // guarantees SSL expiry monitoring runs even on sleeping free-tier servers.
+  runSslChecks().catch((err) =>
+    logger.error('SSL check error', { message: err.message })
+  );
+
+  // Daily cleanup fallback when server was asleep at 02:00 UTC
+  if (Date.now() - lastCleanupAt >= CLEANUP_INTERVAL_MS) {
+    runCleanup().catch((err) =>
+      logger.error('Cleanup error', { message: err.message })
+    );
+  }
+
   let websites;
   try {
     websites = await getDueWebsites();
   } catch (err) {
-    console.error('[scheduler] Failed to fetch due websites:', err.message);
+    logger.error('Failed to fetch due websites', { message: err.message });
     return;
   }
-
-  // Heartbeat overdue check (runs every minute, lightweight)
-  checkOverdueHeartbeats().catch((err) =>
-    console.error('[scheduler] Heartbeat overdue check error:', err.message)
-  );
 
   const toCheck = websites.filter((w) => !checkingLock.has(w.id));
   if (toCheck.length === 0) return;
 
-  console.log(`[scheduler] Running ${toCheck.length} due check(s) …`);
+  logger.info('Running due checks', { count: toCheck.length });
 
   for (let i = 0; i < toCheck.length; i += CONCURRENCY) {
     const batch = toCheck.slice(i, i + CONCURRENCY);
@@ -85,35 +103,37 @@ async function runDueChecks() {
 // ── SSL daily check ───────────────────────────────────────────────────────────
 
 async function runSslChecks() {
-  let sites;
+  if (sslRunning) return;
+  sslRunning = true;
   try {
-    sites = await getSslDueWebsites();
+    const sites = await getSslDueWebsites();
+    if (sites.length === 0) return;
+    logger.info('Running SSL checks', { count: sites.length });
+    for (let i = 0; i < sites.length; i += CONCURRENCY) {
+      const batch = sites.slice(i, i + CONCURRENCY);
+      await Promise.allSettled(batch.map((w) => checkSsl(w).catch((e) =>
+        logger.error('SSL check error', { websiteId: w.id, message: e.message })
+      )));
+    }
   } catch (err) {
-    console.error('[scheduler] SSL: could not get due sites:', err.message);
-    return;
-  }
-  if (sites.length === 0) return;
-  console.log(`[scheduler] SSL: checking ${sites.length} site(s)…`);
-  for (let i = 0; i < sites.length; i += CONCURRENCY) {
-    const batch = sites.slice(i, i + CONCURRENCY);
-    await Promise.allSettled(batch.map((w) => checkSsl(w).catch((e) =>
-      console.error(`[scheduler] SSL check error for ${w.url}:`, e.message)
-    )));
+    logger.error('SSL could not fetch due sites', { message: err.message });
+  } finally {
+    sslRunning = false;
   }
 }
 
 // ── Cleanup job ───────────────────────────────────────────────────────────────
 
 async function runCleanup() {
+  lastCleanupAt = Date.now();
   try {
     const result = await query(
       `DELETE FROM check_results WHERE checked_at < NOW() - INTERVAL '30 days'`
     );
-    console.log(`[scheduler] Cleanup: deleted ${result.rowCount} old check_results`);
-    // Also clean old ssl_checks (keep 90 days)
     await query(`DELETE FROM ssl_checks WHERE checked_at < NOW() - INTERVAL '90 days'`);
+    logger.info('Cleanup complete', { deletedResults: result.rowCount });
   } catch (err) {
-    console.error('[scheduler] Cleanup error:', err.message);
+    logger.error('Cleanup error', { message: err.message });
   }
 }
 
@@ -123,25 +143,25 @@ function startScheduler() {
   // Every minute — regular checks + heartbeat overdue
   cron.schedule('* * * * *', () => {
     runDueChecks().catch((err) =>
-      console.error('[scheduler] Unexpected error in runDueChecks:', err.message)
+      logger.error('Unexpected error in runDueChecks', { message: err.message })
     );
   });
 
   // Every hour — SSL certificate checks
   cron.schedule('0 * * * *', () => {
     runSslChecks().catch((err) =>
-      console.error('[scheduler] Unexpected error in runSslChecks:', err.message)
+      logger.error('Unexpected error in runSslChecks', { message: err.message })
     );
   });
 
   // 2:00 AM every day — delete old check results
   cron.schedule('0 2 * * *', () => {
     runCleanup().catch((err) =>
-      console.error('[scheduler] Unexpected error in runCleanup:', err.message)
+      logger.error('Unexpected error in runCleanup', { message: err.message })
     );
   });
 
-  console.log('[scheduler] Started (every-minute checks + hourly SSL + daily cleanup)');
+  logger.info('Scheduler loops registered');
 }
 
-module.exports = { startScheduler, runDueChecks };
+module.exports = { startScheduler, runDueChecks, runSslChecks };

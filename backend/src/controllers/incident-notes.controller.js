@@ -1,16 +1,17 @@
 'use strict';
 const { listNotes, addNote, deleteNote } = require('../services/incident-notes.service');
+const { parseId } = require('../middleware/validate');
 
 async function list(req, res, next) {
   try {
-    const notes = await listNotes(parseInt(req.params.id, 10), req.userId);
+    const notes = await listNotes(parseId(req.params.id, 'id'), req.userId);
     return res.json({ notes });
   } catch (err) { next(err); }
 }
 
 async function create(req, res, next) {
   try {
-    const note = await addNote(parseInt(req.params.id, 10), req.userId, req.body?.body);
+    const note = await addNote(parseId(req.params.id, 'id'), req.userId, req.body?.body);
     return res.status(201).json({ note });
   } catch (err) { next(err); }
 }
@@ -18,8 +19,8 @@ async function create(req, res, next) {
 async function remove(req, res, next) {
   try {
     await deleteNote(
-      parseInt(req.params.id, 10), req.userId,
-      parseInt(req.params.noteId, 10)
+      parseId(req.params.id, 'id'), req.userId,
+      parseId(req.params.noteId, 'noteId')
     );
     return res.status(204).send();
   } catch (err) { next(err); }

@@ -1,4 +1,5 @@
 'use strict';
+const logger = require('../utils/logger');
 
 /**
  * Centralised Express error handler.
@@ -14,9 +15,13 @@ function errorHandler(err, req, res, next) {
   const message =
     status === 500 ? 'An unexpected error occurred' : err.message;
 
-  // Log the real error server-side (never expose stack to client)
+  // Log the real error server-side (never expose stack or secrets to client)
   if (status === 500) {
-    console.error('[error]', err);
+    logger.error('Unhandled server error', {
+      method: req.method,
+      path: req.originalUrl,
+      message: err.message,
+    });
   }
 
   return res.status(status).json({ error: { code, message } });

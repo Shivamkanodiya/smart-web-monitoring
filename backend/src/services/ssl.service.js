@@ -138,7 +138,11 @@ async function sendSslAlert(website, daysLeft, threshold) {
         await axios.post(ch.target, { content: message }, { timeout: 10000 });
       }
     } catch (err) {
-      console.error(`[ssl] ${ch.type} deliver error:`, err.message);
+      let safeMsg = err.message || String(err);
+      if (envCfg.TELEGRAM_BOT_TOKEN) {
+        safeMsg = safeMsg.replaceAll(envCfg.TELEGRAM_BOT_TOKEN, '[REDACTED]');
+      }
+      console.error(`[ssl] ${ch.type} deliver error:`, safeMsg);
     }
   }
 }

@@ -1,10 +1,11 @@
 'use strict';
 const express  = require('express');
-const { authenticate } = require('../middleware/auth');
+const { requireAuth } = require('../middleware/auth');
+const { parseId } = require('../middleware/validate');
 const { createApiKey, listApiKeys, revokeApiKey } = require('../services/api-keys.service');
 
 const router = express.Router();
-router.use(authenticate);
+router.use(requireAuth); // API keys cannot view, create, or revoke keys
 
 /** GET /api/api-keys — list all keys for user */
 router.get('/', async (req, res, next) => {
@@ -26,7 +27,7 @@ router.post('/', async (req, res, next) => {
 /** DELETE /api/api-keys/:id — revoke key */
 router.delete('/:id', async (req, res, next) => {
   try {
-    const result = await revokeApiKey(parseInt(req.params.id, 10), req.userId);
+    const result = await revokeApiKey(parseId(req.params.id, 'id'), req.userId);
     return res.json(result);
   } catch (err) { next(err); }
 });

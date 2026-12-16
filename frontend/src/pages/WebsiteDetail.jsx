@@ -202,14 +202,16 @@ export default function WebsiteDetail() {
   const isTcp       = site?.type === 'tcp';
   const displayStatus = isPaused ? 'PAUSED' : site?.status;
 
+  const apiOrigin = (import.meta.env.VITE_API_URL || window.location.origin).replace(/\/+$/, '');
+
   // Heartbeat ping URL (backend serves at /api/heartbeat/:token)
   const heartbeatPingUrl = site?.heartbeat_token
-    ? `${window.location.origin}/api/heartbeat/${site.heartbeat_token}`
+    ? `${apiOrigin}/api/heartbeat/${site.heartbeat_token}`
     : null;
 
   // Badge markdown snippet for public sites
   const badgeUrl = site?.is_public
-    ? `${window.location.origin}/api/public/badge/${id}.svg`
+    ? `${apiOrigin}/api/public/badge/${id}.svg`
     : null;
   const badgeMarkdown = badgeUrl
     ? `![${site?.name} uptime](${badgeUrl})`

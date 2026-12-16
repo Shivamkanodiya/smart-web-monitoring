@@ -1,4 +1,5 @@
 'use strict';
+const net = require('net');
 const dns = require('dns').promises;
 const env = require('../config/env');
 
@@ -58,6 +59,38 @@ function appError(status, code, message) {
 }
 
 /**
+ * Checks a bare hostname or IP against SSRF rules (unless ALLOW_PRIVATE_URLS=true).
+ * Throws 400 SSRF_BLOCKED if private/loopback/link-local directly or via DNS.
+ */
+async function checkHostnameSsrf(hostname) {
+  if (env.ALLOW_PRIVATE_URLS) return;
+
+  const lower = hostname.toLowerCase();
+
+  // Known private hostnames
+  if (BLOCKED_HOSTNAMES.has(lower)) {
+    throw appError(400, 'SSRF_BLOCKED', `Host "${hostname}" is not allowed`);
+  }
+
+  // Direct IP supplied by user
+  if (isPrivateIP(lower)) {
+    throw appError(400, 'SSRF_BLOCKED', 'Private or reserved IP addresses are not allowed');
+  }
+
+  // DNS resolution — catch DNS-rebinding and cloud-metadata tricks
+  try {
+    const { address } = await dns.lookup(lower, { family: 0 });
+    if (isPrivateIP(address)) {
+      throw appError(400, 'SSRF_BLOCKED', `The target resolves to a private IP address (${address}), which is not allowed`);
+    }
+  } catch (err) {
+    // Re-throw our own SSRF errors; ignore DNS resolution failures
+    // (the checker will handle genuinely unreachable hosts itself)
+    if (err.code === 'SSRF_BLOCKED') throw err;
+  }
+}
+
+/**
  * Validates and normalises a URL for monitoring.
  * Throws an application error (status 400) if:
  *  - The URL is not valid
@@ -71,7 +104,6 @@ function appError(status, code, message) {
  * @returns {Promise<string>} normalised URL string
  */
 async function validateUrl(rawUrl) {
-  // 1. Parse
   let parsed;
   try {
     parsed = new URL(rawUrl.trim());
@@ -79,40 +111,38 @@ async function validateUrl(rawUrl) {
     throw appError(400, 'INVALID_URL', 'URL must be a valid URL starting with http:// or https://');
   }
 
-  // 2. Protocol
   if (!['http:', 'https:'].includes(parsed.protocol)) {
     throw appError(400, 'INVALID_URL', 'URL must use the http or https protocol');
   }
 
-  // 3. SSRF checks (skip only when explicitly enabled for local testing)
-  if (!env.ALLOW_PRIVATE_URLS) {
-    const hostname = parsed.hostname.toLowerCase();
-
-    // 3a. Known private hostnames
-    if (BLOCKED_HOSTNAMES.has(hostname)) {
-      throw appError(400, 'SSRF_BLOCKED', `URLs pointing to "${hostname}" are not allowed`);
-    }
-
-    // 3b. Direct IP supplied by user
-    if (isPrivateIP(hostname)) {
-      throw appError(400, 'SSRF_BLOCKED', 'URLs pointing to private or reserved IP addresses are not allowed');
-    }
-
-    // 3c. DNS resolution — catch DNS-rebinding and cloud-metadata tricks
-    try {
-      const { address } = await dns.lookup(hostname, { family: 0 });
-      if (isPrivateIP(address)) {
-        throw appError(400, 'SSRF_BLOCKED', `The URL resolves to a private IP address (${address}), which is not allowed`);
-      }
-    } catch (err) {
-      // Re-throw our own SSRF errors; ignore DNS resolution failures
-      // (the checker will handle genuinely unreachable hosts itself)
-      if (err.code === 'SSRF_BLOCKED') throw err;
-    }
-  }
+  await checkHostnameSsrf(parsed.hostname);
 
   return parsed.href;
 }
 
-module.exports = { validateUrl, isPrivateIP };
+/**
+ * Validates and normalises a TCP monitor host (hostname or IP, no scheme/path).
+ * Applies the same SSRF rules as validateUrl.
+ *
+ * @param {string} rawHost
+ * @returns {Promise<string>} trimmed host
+ */
+async function validateTcpHost(rawHost) {
+  if (typeof rawHost !== 'string' || !rawHost.trim()) {
+    throw appError(400, 'VALIDATION_ERROR', 'host is required for tcp monitors');
+  }
+  let host = rawHost.trim();
+  // Strip optional brackets around IPv6 literals if entered as [::1]
+  if (host.startsWith('[') && host.endsWith(']')) {
+    host = host.slice(1, -1);
+  }
+  if (/^https?:\/\//i.test(rawHost.trim()) || /[/?#\s]/.test(host) || (host.includes(':') && net.isIP(host) !== 6)) {
+    throw appError(400, 'INVALID_HOST', 'TCP host must be a hostname or IP (do not include scheme, port, or path)');
+  }
+
+  await checkHostnameSsrf(host);
+  return host;
+}
+
+module.exports = { validateUrl, validateTcpHost, checkHostnameSsrf, isPrivateIP };
 

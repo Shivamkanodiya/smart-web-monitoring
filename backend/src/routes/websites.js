@@ -1,13 +1,13 @@
 'use strict';
 const { Router } = require('express');
-const { requireAuth } = require('../middleware/auth');
+const { authenticate, readOnly } = require('../middleware/auth');
 const {
   list, create, getOne, update, pause, remove, results,
   listMW, createMW, deleteMW,
 } = require('../controllers/websites.controller');
 
 const router = Router();
-router.use(requireAuth);
+router.use(authenticate, readOnly);
 
 router.get   ('/',                     list);
 router.post  ('/',                     create);
