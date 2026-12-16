@@ -4,7 +4,7 @@
  * Lightweight input validation helper.
  *
  * Supported rule keys:
- *   type         'string' | 'number'
+ *   type         'string' | 'number' | 'boolean'
  *   optional     true → skip the field if absent/empty
  *   minLength    string minimum length
  *   maxLength    string maximum length
@@ -87,6 +87,17 @@ function validate(body, schema) {
       }
 
       result[field] = num;
+    }
+
+    // ── Boolean ───────────────────────────────────────────────────────────────
+    else if (rules.type === 'boolean') {
+      if (typeof raw === 'boolean') {
+        result[field] = raw;
+      } else if (raw === 'true' || raw === 'false') {
+        result[field] = raw === 'true';
+      } else {
+        errors.push(`${field} must be a boolean`);
+      }
     }
   }
 

@@ -230,6 +230,19 @@ test('parseId: non-numeric or zero throws VALIDATION_ERROR', () => {
   }
 });
 
+test('boolean: accepts boolean true/false and string "true"/"false"', () => {
+  assertEqual(validate({ is_enabled: false }, { is_enabled: { type: 'boolean' } }).is_enabled, false);
+  assertEqual(validate({ is_enabled: true },  { is_enabled: { type: 'boolean' } }).is_enabled, true);
+  assertEqual(validate({ is_enabled: 'false' }, { is_enabled: { type: 'boolean' } }).is_enabled, false);
+});
+
+test('boolean: rejects non-boolean string', () => {
+  let threw = false;
+  try { validate({ is_enabled: 'nope' }, { is_enabled: { type: 'boolean' } }); }
+  catch (e) { threw = e.code === 'VALIDATION_ERROR'; }
+  assertEqual(threw, true);
+});
+
 test('number: valid integer in range', () => {
   const r = validate({ interval_minutes: '5' }, {
     interval_minutes: { type: 'number', integer: true, min: 5, max: 1440 },

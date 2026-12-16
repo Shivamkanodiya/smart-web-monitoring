@@ -236,4 +236,27 @@ describe('Production hardening — proxy, param validation, and x-api-key read-o
       .set('x-api-key', 'wm_valid_test_key_1234567890');
     expect(resKeys.status).toBe(401);
   });
+
+  it('PUT /api/notification-channels/:id accepts boolean is_enabled false', async () => {
+    const { query } = require('../config/db');
+    const { signAccessToken } = require('../services/token.service');
+    const token = signAccessToken(1);
+
+    query
+      .mockResolvedValueOnce({
+        rows: [{ id: 5, user_id: 1, type: 'discord', target: 'https://discord.com/api/webhooks/1234/abcd', is_enabled: true }],
+        rowCount: 1,
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 5, user_id: 1, type: 'discord', target: 'https://discord.com/api/webhooks/1234/abcd', is_enabled: false }],
+        rowCount: 1,
+      });
+
+    const res = await request(app)
+      .put('/api/notification-channels/5')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ is_enabled: false });
+    expect(res.status).toBe(200);
+    expect(res.body.channel.is_enabled).toBe(false);
+  });
 });

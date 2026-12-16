@@ -36,12 +36,8 @@ async function update(req, res, next) {
     const id = parseId(req.params.id, 'id');
     const fields = validate(req.body, {
       target:     { type: 'string', minLength: 1, maxLength: 1024, optional: true },
-      is_enabled: { type: 'string', optional: true },   // accept "true"/"false" strings too
+      is_enabled: { type: 'boolean', optional: true },
     });
-    // Coerce is_enabled to boolean if present
-    if (fields.is_enabled !== undefined) {
-      fields.is_enabled = fields.is_enabled === 'true' || fields.is_enabled === true;
-    }
     const channel = await updateChannel(id, req.userId, fields);
     return res.json({ channel });
   } catch (err) { next(err); }
