@@ -13,10 +13,18 @@ UPDATE users
   SET status_slug = LEFT(md5(random()::text || id::text), 20)
 WHERE status_slug IS NULL;
 
--- Now make it NOT NULL and UNIQUE
+-- Now make it NOT NULL and UNIQUE (idempotent)
 ALTER TABLE users
-  ALTER COLUMN status_slug SET NOT NULL,
-  ADD CONSTRAINT users_status_slug_unique UNIQUE (status_slug);
+  ALTER COLUMN status_slug SET NOT NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'users_status_slug_unique'
+  ) THEN
+    ALTER TABLE users ADD CONSTRAINT users_status_slug_unique UNIQUE (status_slug);
+  END IF;
+END $$;
 
 -- 3. Add maintenance status to check_results (VARCHAR(20) allows it without constraint change)
 -- The existing comment says UP|DOWN|DEGRADED — no CHECK constraint exists, so just document it.

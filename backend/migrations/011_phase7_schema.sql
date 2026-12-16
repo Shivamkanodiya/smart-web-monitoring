@@ -10,9 +10,18 @@ ALTER TABLE websites
   ADD COLUMN IF NOT EXISTS body                   TEXT          DEFAULT NULL,
   ADD COLUMN IF NOT EXISTS expected_status        INTEGER       DEFAULT NULL,
   ADD COLUMN IF NOT EXISTS port                   INTEGER       DEFAULT NULL,
-  ADD COLUMN IF NOT EXISTS heartbeat_token        VARCHAR(64)   UNIQUE DEFAULT NULL,
+  ADD COLUMN IF NOT EXISTS heartbeat_token        VARCHAR(64)   DEFAULT NULL,
   ADD COLUMN IF NOT EXISTS heartbeat_grace_minutes INTEGER      DEFAULT 5,
   ADD COLUMN IF NOT EXISTS last_heartbeat_at      TIMESTAMPTZ   DEFAULT NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'websites_heartbeat_token_key'
+  ) THEN
+    ALTER TABLE websites ADD CONSTRAINT websites_heartbeat_token_key UNIQUE (heartbeat_token);
+  END IF;
+END $$;
 
 -- url is already nullable-ish (NOT NULL in original) — keep NOT NULL but allow
 -- tcp/heartbeat to skip it by enforcing at app layer, not DB layer.
